@@ -1,33 +1,14 @@
-name: Daily Discord survey
+name: Discord discovery live proof
 
 on:
-  workflow_dispatch:
-    inputs:
-      write_watchlist:
-        description: "Update discord_channel_watchlist rows"
-        required: true
-        default: "true"
-        type: choice
-        options:
-          - "true"
-          - "false"
-      limit:
-        description: "Optional row limit for smoke tests; leave blank for full v1"
-        required: false
-        default: ""
-      surface:
-        description: "Optional surface filter such as mtg-oc, lcc, or collectors"
-        required: false
-        default: ""
-  schedule:
-    # 06:15 PT during standard time, 07:15 PT during daylight time.
-    - cron: "15 14 * * *"
+  push:
+    branches: [codex/discord-discovery-live-proof]
 
 permissions:
   contents: read
 
 concurrency:
-  group: daily-discord-survey
+  group: discord-discovery-live-proof
   cancel-in-progress: false
 
 jobs:
@@ -119,60 +100,34 @@ jobs:
       - name: Run Discord daily survey
         id: discord_survey
         shell: bash
-        env:
-          SURVEY_WRITE_WATCHLIST: ${{ inputs.write_watchlist }}
-          SURVEY_LIMIT: ${{ inputs.limit }}
-          SURVEY_SURFACE: ${{ inputs.surface }}
-        run: |
-          args=(--no-signal-writes)
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$SURVEY_WRITE_WATCHLIST" = "true" ]; then
-            args+=(--write-watchlist)
-          else
-            args+=(--dry-run)
-          fi
-          if [ -n "$SURVEY_LIMIT" ]; then
-            args+=(--limit "$SURVEY_LIMIT")
-          fi
-          if [ -n "$SURVEY_SURFACE" ]; then
-            args+=(--surface "$SURVEY_SURFACE")
-          fi
-          set +e
-          node scripts/run_discord_daily_survey.mjs "${args[@]}"
-          survey_exit_code=$?
-          set -e
-          echo "exit_code=${survey_exit_code}" >> "$GITHUB_OUTPUT"
-          node --input-type=module -e '
-            import fs from "node:fs";
-            const dir = "work/discord-daily-survey/logs";
-            const log = fs.existsSync(dir) && fs.readdirSync(dir).filter(name => name.endsWith(".json")).sort().at(-1);
-            if (log) {
-              const { results } = JSON.parse(fs.readFileSync(`${dir}/${log}`, "utf8"));
-              for (const { rowId, routeState, outcome, failureStage, externalDiscordStateChanged } of results) {
-                console.log(JSON.stringify({ rowId, routeState, outcome, failureStage, externalDiscordStateChanged }));
-              }
-            }'
-
-      - name: Refresh app daily-agent status
-        if: github.event_name == 'schedule' || (inputs.write_watchlist == 'true' && inputs.surface == '' && inputs.limit == '')
         shell: bash
-        run: >-
-          python scripts/refresh_daily_agent_status.py
-          --ran-agent discord
-          --discord-run-summary work/discord-daily-survey/latest-run-summary.json
+        run: node scripts/run_discord_daily_survey.mjs --no-signal-writes --dry-run --surface mtg-oc
 
-      # Raw browser and survey logs can contain Discord message excerpts.
-      # Keep them runner-local; publish only the explicitly projected counts.
-      - name: Upload Discord survey summary
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: discord-daily-survey-summary
-          path: work/discord-daily-survey/latest-run-summary.json
-          if-no-files-found: warn
-
-      - name: Propagate hard survey failure
-        if: always() && steps.discord_survey.outputs.exit_code != '0'
+      - name: Check for the Contra discovery case
         shell: bash
         run: |
-          echo "::error::Discord survey failed. See the survey diagnostics."
-          exit 1
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+
+          const dir = 'work/discord-daily-survey/logs';
+          const log = fs.readdirSync(dir).filter(name => name.endsWith('.json')).sort().at(-1);
+          const { results } = JSON.parse(fs.readFileSync(dir + '/' + log, 'utf8'));
+          const inCasePeriod = item => {
+            const at = Date.parse(item.timestamp);
+            return at >= Date.parse('2026-11-27T08:00:00Z') && at <= Date.parse('2026-11-29T08:00:00Z');
+          };
+          const isContra = item => inCasePeriod(item) && /\bcontra\b/i.test(item.text);
+          for (const row of results) {
+            const raw = (row.findingCandidates ?? []).filter(isContra);
+            const material = (row.materialFindingCandidates ?? []).filter(isContra);
+            console.log(JSON.stringify({
+              rowId: row.rowId,
+              routeState: row.routeState,
+              outcome: row.outcome,
+              contraCandidates: raw.length,
+              classifiedContraCandidates: material.length,
+              contraCommanderCandidates: material.filter(item => /\bcommander\b/i.test(item.text)).length,
+              discordStateChanged: row.externalDiscordStateChanged
+            }));
+          }
+          JS
