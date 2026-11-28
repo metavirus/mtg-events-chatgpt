@@ -107,6 +107,9 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+          import { fetchWatchlistRows } from './scripts/run_discord_daily_survey.mjs';
+          import { classifyDiscordFindings } from './scripts/lib/discord_finding_classifier.mjs';
 
           const dir = 'work/discord-daily-survey/logs';
           const log = fs.readdirSync(dir).filter(name => name.endsWith('.json')).sort().at(-1);
@@ -119,15 +122,40 @@ jobs:
           for (const row of results) {
             if (row.routeState === 'ui_native_read_verified' && row.logPath) {
               const harness = JSON.parse(fs.readFileSync(row.logPath, 'utf8'));
-              const paths = new Set((harness.stages ?? []).flatMap(stage =>
-                (stage.navigation?.visibleGuildChannels ?? []).map(channel => channel.href)
+              const channels = new Map((harness.stages ?? []).flatMap(stage =>
+                (stage.navigation?.visibleGuildChannels ?? []).map(channel => [channel.href, channel.label])
               ));
-              const { selected } = JSON.parse(fs.readFileSync(dir + '/' + log, 'utf8'));
-              const selectedPaths = new Set(selected.map(channel => new URL(channel.channelUrl).pathname));
-              console.log(JSON.stringify({
-                visibleChannelCount: paths.size,
-                sampledChannelInSidebar: [...selectedPaths].some(path => paths.has(path))
-              }));
+              const mapped = new Set(fetchWatchlistRows().filter(channel => channel.channel_url)
+                .map(channel => new URL(channel.channel_url).pathname));
+              const missing = [...channels].filter(([href]) => !mapped.has(href));
+              console.log(JSON.stringify({ visibleChannelCount: channels.size, unmappedChannelCount: missing.length }));
+              for (const [href, label] of missing.slice(0, 2)) {
+                const name = label.match(/^#?\s*([a-z0-9_-]+)/i)?.[1] ?? '';
+                if (!/\btext channel\b/i.test(label) && !/^#/.test(label)) {
+                  console.log(JSON.stringify({ unmappedChannel: name, status: 'text_route_unverified' }));
+                  continue;
+                }
+                const attempt = spawnSync('node', [
+                  'scripts/discord_readonly_ui_native_test.mjs', 'https://discord.com' + href,
+                  'content', 'MTG OC', 'Stores/Local', name, '5', 'route_discovery', '5'
+                ], { encoding: 'utf8', timeout: 120000 });
+                const start = attempt.stdout?.indexOf('{') ?? -1;
+                if (start < 0) {
+                  console.log(JSON.stringify({ unmappedChannel: name, status: 'harness_unavailable' }));
+                  continue;
+                }
+                const observed = JSON.parse(attempt.stdout.slice(start));
+                const safe = observed.routeState === 'ui_native_read_verified' &&
+                  observed.externalDiscordStateChanged === false &&
+                  !observed.prohibitedSuccessfulResponses?.length;
+                const verified = safe ? classifyDiscordFindings(observed) : null;
+                console.log(JSON.stringify({
+                  unmappedChannel: name,
+                  routeState: observed.routeState,
+                  messageCount: safe ? observed.messageWindow?.messageCount : null,
+                  contraCandidates: verified?.materialCandidates.filter(isContra).length ?? 0
+                }));
+              }
             }
             const raw = (row.findingCandidates ?? []).filter(isContra);
             const material = (row.materialFindingCandidates ?? []).filter(isContra);

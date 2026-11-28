@@ -889,5 +889,6 @@ if (IS_MAIN) {
 export {
   buildSurfaceCheckStatement,
   deriveOverallOutcome,
+  fetchWatchlistRows,
   writeSurfaceChecks
 };
