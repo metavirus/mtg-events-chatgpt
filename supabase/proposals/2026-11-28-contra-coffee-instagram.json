@@ -1,6 +1,6 @@
 {
   "proposal_id": "2026-11-28-contra-coffee-instagram",
-  "description": "Discovery intake. Check live venue identity by name/address and source URL before applying; reuse any existing records. No future event or recurrence is confirmed.",
+  "description": "Add Contra Coffee and its Instagram profile to standard venue discovery. Retain the user-relayed MTG OC lead as a time-limited Signal pending direct evidence.",
   "created_at": "2026-11-28T19:05:00Z",
   "author": "Codex",
   "operations": [
@@ -17,7 +17,8 @@
         "address": "115 N Orange St, Orange, CA 92866",
         "instagram": "https://www.instagram.com/contracoffeeandtea/",
         "research_status": "discovery",
-        "planning_summary": "Cafe that advertised Magic Night in October 2026. Commander format, organizer, and next date await confirmation."
+        "lifecycle_state": "unreviewed",
+        "planning_summary": "Cafe that advertised Magic Night in October 2026. A member of the Orange County MTG Discord reportedly described monthly Commander nights here. Organizer and recurrence await confirmation."
       },
       "reason": "Venue-operated announcements include Magic Night on the October calendar: https://www.instagram.com/p/Dd9bfkdt1aJ/ (caption mirror: https://imginn.com/p/Dd9bfkdt1aJ/)."
     },
@@ -50,6 +51,43 @@
         "relationship": "Official cafe profile and monthly event announcements"
       },
       "reason": "Makes the profile discoverable by the existing daily Instagram surveyor."
+    },
+    {
+      "action": "insert",
+      "table": "sources",
+      "key": {
+        "id": "src-contra-mtg-oc-user-report-2026-11-28"
+      },
+      "fields": {
+        "id": "src-contra-mtg-oc-user-report-2026-11-28",
+        "label": "User relay of Orange County MTG Discord member report, November 28",
+        "source_type": "userFieldNote"
+      },
+      "reason": "The user supplied the report. The original channel, timestamp and message permalink are unknown."
+    },
+    {
+      "action": "insert",
+      "table": "signals",
+      "key": {
+        "id": "contra-commander-2026-11-28"
+      },
+      "fields": {
+        "id": "contra-commander-2026-11-28",
+        "category": "event_opportunity",
+        "priority": "high",
+        "status": "needs_followup",
+        "source_id": "src-contra-mtg-oc-user-report-2026-11-28",
+        "captured_at": "2026-11-28T19:05:00Z",
+        "expires_at": "2026-11-29T06:00:00Z",
+        "related_entity_type": "venue",
+        "related_entity_id": "contra-coffee-tea-orange",
+        "summary": "Reported Commander night at Contra Coffee in Orange, Saturday Nov 28, 5-10 PM Pacific.",
+        "details": "User relay of an MTG OC Discord member: described as monthly, with an estimated 30-40 people last time. Organizer and original message unverified.",
+        "confidence": "low",
+        "suggested_action": "Match the original message against the ordinary Discord survey results and check the cafe calendar before promoting a date or cadence.",
+        "dedupe_key": "contra-commander-2026-11-28"
+      },
+      "reason": "Preserve the lead separately from independently captured Discord evidence and scheduled events."
     }
   ]
 }
