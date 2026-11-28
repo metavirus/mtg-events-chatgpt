@@ -1,0 +1,55 @@
+{
+  "proposal_id": "2026-11-28-contra-coffee-instagram",
+  "description": "Discovery intake. Check live venue identity by name/address and source URL before applying; reuse any existing records. No future event or recurrence is confirmed.",
+  "created_at": "2026-11-28T19:05:00Z",
+  "author": "Codex",
+  "operations": [
+    {
+      "action": "insert",
+      "table": "venues",
+      "key": {
+        "id": "contra-coffee-tea-orange"
+      },
+      "fields": {
+        "id": "contra-coffee-tea-orange",
+        "name": "Contra Coffee & Tea",
+        "city": "Orange",
+        "address": "115 N Orange St, Orange, CA 92866",
+        "instagram": "https://www.instagram.com/contracoffeeandtea/",
+        "research_status": "discovery",
+        "planning_summary": "Cafe that advertised Magic Night in October 2026. Commander format, organizer, and next date await confirmation."
+      },
+      "reason": "Venue-operated announcements include Magic Night on the October calendar: https://www.instagram.com/p/Dd9bfkdt1aJ/ (caption mirror: https://imginn.com/p/Dd9bfkdt1aJ/)."
+    },
+    {
+      "action": "insert",
+      "table": "sources",
+      "key": {
+        "id": "src-contra-coffee-tea-instagram"
+      },
+      "fields": {
+        "id": "src-contra-coffee-tea-instagram",
+        "label": "Contra Coffee & Tea Instagram",
+        "url": "https://www.instagram.com/contracoffeeandtea/",
+        "source_type": "instagram"
+      },
+      "reason": "The cafe publishes its own monthly event announcements here."
+    },
+    {
+      "action": "insert",
+      "table": "entity_sources",
+      "key": {
+        "entity_type": "venue",
+        "entity_id": "contra-coffee-tea-orange",
+        "source_id": "src-contra-coffee-tea-instagram"
+      },
+      "fields": {
+        "entity_type": "venue",
+        "entity_id": "contra-coffee-tea-orange",
+        "source_id": "src-contra-coffee-tea-instagram",
+        "relationship": "Official cafe profile and monthly event announcements"
+      },
+      "reason": "Makes the profile discoverable by the existing daily Instagram surveyor."
+    }
+  ]
+}
