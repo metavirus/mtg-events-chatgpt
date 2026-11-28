@@ -403,7 +403,12 @@ profile from saved Playwright storage state, runs
 `scripts/run_discord_daily_survey.mjs --no-signal-writes` with
 `--write-watchlist` for enabled writes or `--dry-run` for read-only checks.
 The public artifact contains only the aggregate `latest-run-summary.json`;
-job output projects route ID, outcome, and safety status without message text.
+job output projects route ID, outcome, safety status, and the actual coverage
+for each verified route: windows read, unique messages read, and the first and
+last observed timestamps when available. The routine run reads up to three
+overlapping windows of up to five visible messages per route. Quiet coverage
+applies only to the messages read. The timestamp range is useful for diagnosing
+misses and can contain gaps.
 Raw survey and browser logs stay on the runner and must not be uploaded,
 printed with `--json-log`, or committed. Dry runs do not replace the app's
 daily-agent status. If the session expires, refresh the dedicated session and

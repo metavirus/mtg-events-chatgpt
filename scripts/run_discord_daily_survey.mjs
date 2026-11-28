@@ -104,7 +104,7 @@ function parseArgs(argv) {
     surface: null,
     excludeSurfaces: [],
     maxVisibleMessages: 5,
-    maxReadWindows: 1,
+    maxReadWindows: 3,
     maxRouteRetries: 1
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -421,6 +421,7 @@ function classifyHarness(row, harness) {
     latestRunResult: harness.latestRunResult,
     routeState: harness.routeState,
     messageWindow: harness.messageWindow,
+    readWindowCount: harness.contentWindows?.length ?? 0,
     usefulFindingPresent: materialCandidates.length > 0,
     usefulCategories: categories,
     findingCandidates: harness.findingCandidates || [],
@@ -853,12 +854,29 @@ async function main() {
     } else {
       console.log(`Discord daily survey v1 ${args.planOnly ? 'plan' : 'run'} complete.`);
       console.log(`Selected rows: ${selected.length}`);
+      for (const result of runLog.results) {
+        if (!result.messageWindow) continue;
+        const { messageCount, firstSeenMessageAt, lastSeenMessageAt } = result.messageWindow;
+        console.log(JSON.stringify({
+          rowId: result.rowId,
+          readWindowCount: result.readWindowCount,
+          messageCount,
+          firstSeenMessageAt: isoTimestampOrNull(firstSeenMessageAt),
+          lastSeenMessageAt: isoTimestampOrNull(lastSeenMessageAt)
+        }));
+      }
       console.log(`Log: ${logPath}`);
     }
     if (runLog.overallOutcome === 'failed') process.exitCode = 1;
   } finally {
     await releaseRunLock(lockHandle);
   }
+}
+
+function isoTimestampOrNull(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
 }
 
 const IS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
