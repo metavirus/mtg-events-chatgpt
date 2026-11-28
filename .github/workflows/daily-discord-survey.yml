@@ -100,7 +100,7 @@ jobs:
       - name: Run Discord daily survey
         id: discord_survey
         shell: bash
-        run: node scripts/run_discord_daily_survey.mjs --no-signal-writes --dry-run --surface mtg-oc --max-read-windows 5
+        run: node scripts/run_discord_daily_survey.mjs --no-signal-writes --dry-run --surface mtg-oc --limit 1
 
       - name: Check for the Contra discovery case
         shell: bash
@@ -117,6 +117,14 @@ jobs:
           };
           const isContra = item => inCasePeriod(item) && /\bcontra\b/i.test(item.text);
           for (const row of results) {
+            if (row.routeState === 'ui_native_read_verified' && row.logPath) {
+              const harness = JSON.parse(fs.readFileSync(row.logPath, 'utf8'));
+              const labels = [...new Set((harness.stages ?? []).flatMap(stage =>
+                (stage.navigation?.visibleGuildChannels ?? []).map(channel => channel.label)
+              ))].map(label => label.replace(/^(?:#|text channel,?\s*)/i, '').trim())
+                .filter(label => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(label));
+              console.log(JSON.stringify({ visibleChannelLabels: labels }));
+            }
             const raw = (row.findingCandidates ?? []).filter(isContra);
             const material = (row.materialFindingCandidates ?? []).filter(isContra);
             console.log(JSON.stringify({
