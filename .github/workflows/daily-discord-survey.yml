@@ -100,7 +100,6 @@ jobs:
       - name: Run Discord daily survey
         id: discord_survey
         shell: bash
-        shell: bash
         run: node scripts/run_discord_daily_survey.mjs --no-signal-writes --dry-run --surface mtg-oc
 
       - name: Check for the Contra discovery case
