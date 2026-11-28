@@ -216,7 +216,7 @@ left join lateral (
   order by c.id
   limit 1
 ) fallback_community on true
-where w.monitoring_status = 'active'
+where w.profile_source_id = 'src-discord-mtg-oc-community'
 order by
   case w.priority when 'high' then 1 when 'medium' then 2 else 3 end,
   case w.cadence when 'daily' then 1 when 'weekly' then 2 when 'occasional' then 3 else 4 end,
@@ -233,7 +233,6 @@ order by
 function isV1Eligible(row) {
   return (
     V1_PROFILE_SOURCE_IDS.has(row.profile_source_id) &&
-    row.monitoring_status === 'active' &&
     row.safe_access_mode === UI_NATIVE_MODE &&
     row.latest_run_result !== 'needs_deeper_replay' &&
     EXACT_CHANNEL_URL.test(row.channel_url || '')
