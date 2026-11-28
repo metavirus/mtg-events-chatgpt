@@ -119,11 +119,15 @@ jobs:
           for (const row of results) {
             if (row.routeState === 'ui_native_read_verified' && row.logPath) {
               const harness = JSON.parse(fs.readFileSync(row.logPath, 'utf8'));
-              const labels = [...new Set((harness.stages ?? []).flatMap(stage =>
-                (stage.navigation?.visibleGuildChannels ?? []).map(channel => channel.label)
-              ))].map(label => label.replace(/^(?:#|text channel,?\s*)/i, '').trim())
-                .filter(label => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(label));
-              console.log(JSON.stringify({ visibleChannelLabels: labels }));
+              const paths = new Set((harness.stages ?? []).flatMap(stage =>
+                (stage.navigation?.visibleGuildChannels ?? []).map(channel => channel.href)
+              ));
+              const { selected } = JSON.parse(fs.readFileSync(dir + '/' + log, 'utf8'));
+              const selectedPaths = new Set(selected.map(channel => new URL(channel.channelUrl).pathname));
+              console.log(JSON.stringify({
+                visibleChannelCount: paths.size,
+                sampledChannelInSidebar: [...selectedPaths].some(path => paths.has(path))
+              }));
             }
             const raw = (row.findingCandidates ?? []).filter(isContra);
             const material = (row.materialFindingCandidates ?? []).filter(isContra);
