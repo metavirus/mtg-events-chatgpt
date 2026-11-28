@@ -379,6 +379,44 @@ source artifact merely because the page shell says "Magic" or "events." A
 social item becomes a canonical Event only when the adapter can emit concrete
 event facts: venue, title/format lane, date, time, and source URL/artifact.
 
+## Managing scheduled refreshes from Codex Cloud
+
+GitHub Actions starts the Daily MTG surveyor and Daily Discord survey on their
+cron schedules. Check the latest scheduled run for each workflow, including
+its creation time, commit, run attempt, and conclusion. Check the job logs
+for coverage, write results, and any degraded survey lanes before reporting
+success. A rerun keeps the original creation time and commit while advancing
+the attempt number.
+
+The GitHub connector can read job logs and rerun an existing job. If a
+scheduled run is late and a refresh is needed, check for a queued or running
+job first. Compare the last scheduled run's commit with current `origin/main`.
+If its workflow and runtime code still match, rerun that job through the
+connector and verify the new attempt. If the code changed, dispatch the
+workflow on the desired ref so it uses the intended revision.
+
+A fresh dispatch from the Cloud shell requires `api.github.com` in the
+published `mtg-events-chatgpt` environment's HTTP allowlist and a GitHub
+credential with Actions write access to `metavirus/mtg-events-chatgpt`.
+Git checkout and connector access are separate. If curl reports
+`CONNECT tunnel failed, response 403`, check the Cloud allowlist first.
+The owner of the published environment can add the host in Codex Cloud
+environment settings and publish the revised configuration for future tasks.
+
+After the change, use a task with the revised network policy. Confirm that
+the first command returns `active`, then prove Actions write access with
+the existing guarded, no-write Discord dispatch.
+
+```bash
+gh api repos/metavirus/mtg-events-chatgpt/actions/workflows/daily-discord-survey.yml --jq .state
+gh workflow run daily-discord-survey.yml --repo metavirus/mtg-events-chatgpt \
+  --ref main -f write_watchlist=false -f surface=mtg-oc
+```
+
+Verify that a new manual run appears and completes. Inspect its route results.
+If the API is reachable but GitHub rejects the dispatch, check the configured
+GitHub credential's repository and Actions permissions.
+
 ## Daily Discord cloud surveyor lane
 
 Discord runs separately through `.github/workflows/daily-discord-survey.yml`.
@@ -403,7 +441,12 @@ profile from saved Playwright storage state, runs
 `scripts/run_discord_daily_survey.mjs --no-signal-writes` with
 `--write-watchlist` for enabled writes or `--dry-run` for read-only checks.
 The public artifact contains only the aggregate `latest-run-summary.json`;
-job output projects route ID, outcome, and safety status without message text.
+job output projects route ID, outcome, safety status, and the actual coverage
+for each verified route: windows read, unique messages read, and the first and
+last observed timestamps when available. The routine run reads up to three
+overlapping windows of up to five visible messages per route. Quiet coverage
+applies only to the messages read. The timestamp range is useful for diagnosing
+misses and can contain gaps.
 Raw survey and browser logs stay on the runner and must not be uploaded,
 printed with `--json-log`, or committed. Dry runs do not replace the app's
 daily-agent status. If the session expires, refresh the dedicated session and
