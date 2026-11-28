@@ -1,0 +1,89 @@
+{
+  "proposal_id": "2026-11-28-contra-baseline",
+  "description": "Close one venue baseline and preserve visit-planning evidence.",
+  "created_at": "2026-11-28T19:21:12.115619+00:00",
+  "author": "Codex",
+  "operations": [
+    {
+      "action": "update",
+      "table": "venues",
+      "key": {
+        "id": "contra-coffee-tea-orange"
+      },
+      "fields": {
+        "lifecycle_state": "baseline_in_progress"
+      },
+      "reason": "Selected from the live baseline candidate view at pass count zero."
+    },
+    {
+      "action": "insert",
+      "table": "sources",
+      "key": {
+        "id": "src-contra-resident-vinyl"
+      },
+      "fields": {
+        "label": "Resident Vinyl on its location inside Contra",
+        "url": "https://residentvinyl.com/blogs/news/exciting-news-resident-vinyl-is-opening-a-second-location-in-old-towne-orange",
+        "source_type": "website",
+        "last_checked": "2026-11-28"
+      },
+      "reason": "First-party evidence of the shared cafe and record shop space."
+    },
+    {
+      "action": "insert",
+      "table": "entity_sources",
+      "key": {
+        "entity_type": "venue",
+        "entity_id": "contra-coffee-tea-orange",
+        "source_id": "src-contra-resident-vinyl"
+      },
+      "fields": {
+        "relationship": "First-party evidence of the shared cafe and record shop space."
+      },
+      "reason": "First-party evidence of the shared cafe and record shop space."
+    },
+    {
+      "action": "insert",
+      "table": "sources",
+      "key": {
+        "id": "src-contra-parking-orange"
+      },
+      "fields": {
+        "label": "City of Orange Old Towne parking FAQ",
+        "url": "https://www.cityoforange.org/our-city/departments/public-works/paid-parking/paid-parking-faqs",
+        "source_type": "website",
+        "last_checked": "2026-11-28"
+      },
+      "reason": "Visitor parking for the Old Towne venue."
+    },
+    {
+      "action": "insert",
+      "table": "entity_sources",
+      "key": {
+        "entity_type": "venue",
+        "entity_id": "contra-coffee-tea-orange",
+        "source_id": "src-contra-parking-orange"
+      },
+      "fields": {
+        "relationship": "Visitor parking for the Old Towne venue."
+      },
+      "reason": "Visitor parking for the Old Towne venue."
+    },
+    {
+      "action": "update",
+      "table": "venues",
+      "key": {
+        "id": "contra-coffee-tea-orange"
+      },
+      "fields": {
+        "research_status": "reviewed",
+        "lifecycle_state": "steady_state",
+        "last_verified": "2026-11-28",
+        "lifecycle_reason": "First venue pass complete. Continue routine Instagram selection; revisit event details when a dated announcement or attributable organizer message appears.",
+        "planning_summary": "Worth watching for a casual Commander outing in Old Towne Orange. Check the cafe Instagram calendar before traveling. For a longer session, the city lists free parking at the Lemon Street structure, 130 N Lemon St.",
+        "assessment_notes": "Coffee and tea on tap, with Resident Vinyl inside. The cafe also hosts music, markets and other groups. Its October calendar advertised Magic Night; November 28 (5-10 PM), monthly cadence and prior turnout of 30-40 are from a relayed MTG OC member report. Entry fee, sign-up, help joining a pod and power level remain unknown. The cafe profile lists Mon-Sat 8 AM-10 PM and Sun 9 AM-7 PM; third-party weekday closing times conflict. Store hours alone do not establish game times. No Contra Coffee match in the Nov 27 regional WPN snapshot or independently verified next date. Use the existing MTG OC community route for leads; no venue-owned Discord established."
+      },
+      "reason": "Record the decision-grade baseline and return the venue to routine source checks."
+    }
+  ]
+}
