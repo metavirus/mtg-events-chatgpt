@@ -39,12 +39,38 @@ The browser check loads app assets from the checkout and blocks outbound
 requests. It proves the browser and app shell are available. Use isolated
 fixtures for behavior changes. Supabase, live browser sessions, and WPN
 refresh credentials are unnecessary for this lane. The operational gate
-below remains required for live work until an equivalent Linux operational
-lane is proven.
+below covers the Windows operational runner. Cloud can verify a bounded
+Supabase research proposal through the connector procedure below.
+
+### Cloud readiness for a bounded Supabase research proposal
+
+Use the project ref from `supabase/project-config.json` with the authenticated
+Supabase SQL connector. Start with a read-only query against the affected
+relations. Check the exact names, addresses, source URLs, IDs and dedupe keys
+for an existing match. Verify the needed privileges with
+`has_table_privilege`. Use the existing [controlled write workflow](SUPABASE_OPERATIONAL_WRITE_WORKFLOW.md)
+to validate the proposal and generate its connector package.
+
+For transactional research-row inserts, rehearse the reviewed SQL using
+`BEGIN` and `ROLLBACK`. Check live constraints when a rehearsal fails. For
+example, a new discovery venue needs an explicit `unreviewed` lifecycle
+state because the legacy default can fail the current check constraint.
+Regenerate the package after corrections and rerun the rehearsal. A successful
+rollback proves that the statements can execute. Production approval and
+commit are separate. After an authorized commit, run the generated readback
+and the relevant consumer query, such as the Instagram surveyor's eligibility
+join. Report access, rehearsal, persistence and consumer verification individually.
+
+The connector covers these database operations. Live Discord message inspection
+requires the guarded Discord runner and its authenticated session. For a
+discovery proof, compare the originating message's channel and timestamp with
+the channels and cursors in the actual survey run, then trace any finding to
+the persisted Signal or Update. A user relay may be retained as an attributed
+lead. A successful job or a rehearsal of the relay does not establish capture.
 
 ## Operational gate
 
-This gate is mandatory before research, data writes, crawler work, or app work.
+Use this gate for operations on the Windows runner and for live capabilities outside the bounded Cloud procedures above.
 Run it from the repository root:
 
 ```powershell

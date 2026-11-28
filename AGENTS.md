@@ -1,7 +1,8 @@
 # Agent Instructions
 
 For Codex Cloud development-only work, use the offline readiness lane in
-`docs/ENVIRONMENT_READINESS.md`. The operational gate below still applies to
+`docs/ENVIRONMENT_READINESS.md`. For a bounded Supabase research proposal, follow the Cloud connector readiness
+procedure in the same document. The operational gate below otherwise applies to
 live data, source research, crawler runs, and production operations.
 
 Before substantive research, data, crawler, or app work, run the mandatory

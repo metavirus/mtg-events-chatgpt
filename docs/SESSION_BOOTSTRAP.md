@@ -2,7 +2,8 @@
 
 ## Gate zero: environment readiness
 
-Before research, data, crawler, or app work, run:
+In Cloud, select the offline development or bounded Supabase proposal procedure in
+[Environment Readiness](ENVIRONMENT_READINESS.md). For the Windows operational runner, run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/check_environment_readiness.ps1
