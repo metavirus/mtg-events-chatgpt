@@ -363,13 +363,15 @@ The action runs `scripts/daily_surveyor.py`, which:
   unless forced;
 - stages normalized WPN observations;
 - optionally promotes eligible WPN observations through the shared promoter;
-- runs the event integrity audit;
 - if social is enabled and session-state secrets exist, probes bounded
   Instagram/Facebook surfaces, records surface dispositions, ingests retained
   source artifacts only for clear dated MTG event facts or dated operational
   notices, promotes clear date/time/title social event facts through the shared
   event promoter, and creates sparse Signals only for urgent operational
   findings or dated MTG promo/opportunity findings;
+- runs the event integrity audit after both lanes. Scheduled runs fail when
+  WPN refresh, WPN staging/promotion, or the integrity audit fails, even if
+  the corresponding error was recorded successfully;
 - does not commit generated WPN JSON or create per-run repo artifacts.
 
 Social lanes are intentionally fail-soft and conservative. Missing social

@@ -224,6 +224,10 @@ def main() -> int:
         help="Run post-ingest integrity audit after staging/promote.",
     )
     parser.add_argument(
+        "--strict-catalog", action="store_true",
+        help="Fail the run on WPN or integrity errors after collecting the lane results.",
+    )
+    parser.add_argument(
         "--social-platform",
         action="append",
         choices=["instagram", "facebook"],
@@ -249,6 +253,8 @@ def main() -> int:
         help="Exit nonzero on any lane failure. Intended for explicit debugging, not ordinary scheduled runs.",
     )
     args = parser.parse_args()
+    if args.strict_catalog and not args.audit:
+        parser.error("--strict-catalog requires the integrity audit")
 
     overall_started = time.perf_counter()
     python = str(BLESSED_PYTHON if BLESSED_PYTHON.exists() else Path(sys.executable))
@@ -257,6 +263,7 @@ def main() -> int:
         "bootstrap": bool(args.bootstrap),
     }
     degraded_lanes: list[str] = []
+    catalog_failure_code = 0
 
     def record_lane_failure(
         *,
@@ -294,6 +301,7 @@ def main() -> int:
         code, output, elapsed = run_step("refresh-wpn-cache", refresh_command)
         result_summary["refresh"] = summarize_refresh(output) | {"elapsedSeconds": round(elapsed, 1)}
         if code != 0:
+            catalog_failure_code = catalog_failure_code or code
             recorded = record_lane_failure(
                 lane="daily_surveyor.refresh_wpn_cache",
                 title="Daily surveyor WPN refresh failed",
@@ -325,6 +333,7 @@ def main() -> int:
         "elapsedSeconds": round(elapsed, 1)
     }
     if code != 0:
+        catalog_failure_code = catalog_failure_code or code
         recorded = record_lane_failure(
             lane="daily_surveyor.stage_wpn_observations",
             title="Daily surveyor WPN staging/promote failed",
@@ -426,6 +435,7 @@ def main() -> int:
         )
         result_summary["audit"] = summarize_audit(output) | {"elapsedSeconds": round(elapsed, 1)}
         if code != 0:
+            catalog_failure_code = catalog_failure_code or code
             recorded = record_lane_failure(
                 lane="daily_surveyor.event_integrity_audit",
                 title="Daily surveyor integrity audit failed",
@@ -445,7 +455,10 @@ def main() -> int:
                 print(json.dumps(result_summary, indent=2, default=str))
                 return code
 
-    if degraded_lanes:
+    if args.strict_catalog and catalog_failure_code:
+        result_summary["status"] = "failed"
+        result_summary["degradedLanes"] = degraded_lanes
+    elif degraded_lanes:
         result_summary["status"] = "degraded"
         result_summary["degradedLanes"] = degraded_lanes
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -455,7 +468,7 @@ def main() -> int:
     result_summary["elapsedSeconds"] = round(time.perf_counter() - overall_started, 1)
     print("\nDaily surveyor summary")
     print(json.dumps(result_summary, indent=2, default=str))
-    return 0
+    return catalog_failure_code if args.strict_catalog else 0
 
 
 if __name__ == "__main__":
