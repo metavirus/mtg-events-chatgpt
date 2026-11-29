@@ -20,6 +20,7 @@ from social_surveyor import (
     signal_from_probe,
     structured_hours_change,
     structured_social_event,
+    summarize_probe,
 )
 
 
@@ -54,6 +55,7 @@ class SocialSurveyorTests(unittest.TestCase):
                 "Magic Events Coming Up. Store hours and privacy terms."
             )
         )
+
         artifact_index, _ = choose_artifact_candidate(page_shell)
         self.assertIsNone(artifact_index)
         self.assertIsNone(
@@ -74,6 +76,14 @@ class SocialSurveyorTests(unittest.TestCase):
                 artifact_index=artifact_index,
             )
         )
+
+    def test_visible_links_without_readable_posts_are_not_quiet_coverage(self) -> None:
+        p = probe()
+        p["surfaceStatus"] = "candidate_posts_visible"
+        p["visibleSlice"]["candidateLinks"] = [{"url": "https://www.instagram.com/p/example/"}]
+        disposition, _, useful, _ = summarize_probe(p, "no media candidate", platform="instagram")
+        self.assertEqual(disposition, "route_found_content_not_inspected")
+        self.assertFalse(useful)
 
     def test_specific_closure_image_becomes_operational_signal(self) -> None:
         closure = probe(
