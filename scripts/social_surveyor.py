@@ -970,6 +970,9 @@ def summarize_probe(probe: dict[str, Any], artifact_reason: str, *, platform: st
     matched_ops = classification.get("matchedOperationalTerms") or []
     if surface_status not in READABLE_SOCIAL_STATUSES:
         return "route_found_content_not_inspected", "Profile route did not expose a clean bounded post slice.", False, "low"
+    media = (probe.get("visibleSlice") or {}).get("mediaCandidates") or []
+    if not any(post_url(platform, candidate) and candidate_text_raw(candidate) for candidate in media):
+        return "route_found_content_not_inspected", "Profile showed no readable post evidence in the bounded slice.", False, "low"
     has_artifact = not artifact_reason.startswith("no ")
     platform_label = platform.title()
     if has_artifact and matched_ops:
@@ -1246,6 +1249,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         failures += post_failures + bool(reads_failed)
         retry = reads_failed or bool(post_failures)
+        if not retry and useful and not post_results:
+            disposition = "inspected_thin"
+            summary = f"No current dated event or operational change could be confirmed in the {args.platform.title()} slice."
+            useful = False
         if post_failures:
             disposition = "route_found_content_not_inspected"
             summary = f"{args.platform.title()} posts were read, but at least one finding did not finish processing; retry on the next daily pass."
