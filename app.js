@@ -393,14 +393,7 @@ const state = {
   communitySurfaceFilter: 'all',
   placeFilter: 'all',
   placeSort: 'best',
-  filters: {
-    research: ['partial', 'wizards-discovery'],
-    confidence: ['high', 'medium', 'low'],
-    planningGroups: ['limited', 'best', 'promising', 'verify', 'maybe'],
-    distance: 30,
-    hideCompetitive: true,
-    onlyFree: false
-  },
+  filters: defaultEventFilters(),
   personal: loadPersonal()
 };
 state.dataSource = 'loading';
@@ -1452,6 +1445,7 @@ function handleClick(event) {
   if (event.target.closest('#closePlacePicker')) return closePlacePicker();
   if (event.target.closest('#applyFilters')) return applyFilters();
   if (event.target.closest('#clearFilters')) return resetFilters();
+  if (event.target.closest('#clearTodayFilters')) return clearTodayFilters();
   if (event.target.closest('#favoritesToggle')) return toggleFavoritesOnly();
   if (event.target.closest('#coverageButton')) return navigate('research');
   if (event.target.closest('#toggleHighlights')) return toggleHighlightsRail();
@@ -2688,20 +2682,20 @@ function eventHostLabel(event, place = store(event?.storeId)) {
 }
 
 function eventMatchesSharedFilters(event, options = {}) {
-  const { includePreset = true, includeSearch = true, hideCompetitive = state.filters.hideCompetitive } = options;
+  const { includePreset = true, includeSearch = true, includeFavorites = true, filters = state.filters, hideCompetitive = filters.hideCompetitive } = options;
   const place = store(event.storeId);
   const organizer = community(event.communityId);
   const hostLabel = eventHostLabel(event, place);
   if (!place && !organizer) return false;
   if (place && isPlaceHidden(place.id)) return false;
   if (place?.lifecycleState === 'identity_blocked' && !(event.sourceIds || []).length) return false;
-  if (place && !state.filters.research.includes(place.researchStatus)) return false;
-  if (!state.filters.confidence.includes(event.confidence)) return false;
-  if (state.filters.planningGroups && !state.filters.planningGroups.includes(eventPlanningGroup(event))) return false;
-  if (!options.ignoreDistance && place && numericDistance(place) != null && numericDistance(place) > state.filters.distance) return false;
-  if (state.filters.onlyFree && Number(event.entryFee || 0) !== 0) return false;
+  if (place && !filters.research.includes(place.researchStatus)) return false;
+  if (!filters.confidence.includes(event.confidence)) return false;
+  if (filters.planningGroups && !filters.planningGroups.includes(eventPlanningGroup(event))) return false;
+  if (!options.ignoreDistance && place && numericDistance(place) != null && numericDistance(place) > filters.distance) return false;
+  if (filters.onlyFree && Number(event.entryFee || 0) !== 0) return false;
   if (hideCompetitive && (isCompetitive(event) || isHighPowerCommander(event))) return false;
-  if (state.favoritesOnly && !state.personal.favorites[eventPreferenceKey(event)] && !state.personal.favorites[`place:${place?.id}`] && !state.personal.favorites[`community:${organizer?.id}`]) return false;
+  if (includeFavorites && state.favoritesOnly && !state.personal.favorites[eventPreferenceKey(event)] && !state.personal.favorites[`place:${place?.id}`] && !state.personal.favorites[`community:${organizer?.id}`]) return false;
   if (includeSearch && state.search) {
     const haystack = [
       event.title,
@@ -2856,7 +2850,9 @@ function renderCalendar() {
 function renderFocusedToday() {
   setupTodayControls();
   const now = new Date();
-  const matching = groupTodayListings(buildOccurrences(startOfDay(now), endOfDay(now), false).filter(event => eventMatchesSharedFilters(event, {ignoreDistance:true, includePreset:false}) && !isEventHidden(event) && eventMatchesPreset(event, todayOptions.format || 'all') && todayMatchesControls(event, {ignoreRadius:true})));
+  const catalog = buildOccurrences(startOfDay(now), endOfDay(now), false).filter(event => !isEventHidden(event));
+  const shared = {ignoreDistance: true, includePreset: false};
+  const matching = groupTodayListings(catalog.filter(event => eventMatchesSharedFilters(event, shared) && eventMatchesPreset(event, todayOptions.format || 'all') && todayMatchesControls(event, {ignoreRadius:true})));
   const events = matching.filter(event => todayWithinRadius(event));
   const withoutDistance = todayOptions.radius ? matching.filter(event =>
     numericDistance(store(event.storeId)) == null && todayAvailability(event, now).group !== 'earlier'
@@ -2866,31 +2862,61 @@ function renderFocusedToday() {
   const section = (items, title, note, best = false) => items.length ? `<section class="today-focus-section${best ? ' today-best-options' : ''}"><div class="today-section-heading"><h2>${title}</h2><span>${note}</span></div><div class="today-focus-list">${items.map(event => todayQuickEvent(event, best)).join('')}</div></section>` : '';
   const currentOptions = [...groups.ongoing, ...groups.later, ...groups.dropin];
   const ranked = rankedTodayLeads(currentOptions);
+  const saved = [...currentOptions, ...groups.unknown].filter(event => eventFavoriteTier(event) === 2);
+  const savedIds = new Set(saved.map(todayLeadKey));
+  const happening = ranked.filter(event => !savedIds.has(todayLeadKey(event)) && isGoodTodayNow(event, now));
+  const priorityIds = new Set([...saved, ...happening].map(todayLeadKey));
+  const laterIds = new Set(groups.later.map(todayLeadKey));
   const seenHosts = new Set();
   const best = ranked.filter(event => {
+    if (priorityIds.has(todayLeadKey(event)) || !laterIds.has(todayLeadKey(event))) return false;
     const key = event.storeId || event.communityId || event.id;
     if (seenHosts.has(key)) return false;
     seenHosts.add(key); return true;
   }).slice(0, 3);
-  const bestIds = new Set(best.map(todayLeadKey));
+  const bestIds = new Set([...priorityIds, ...best.map(todayLeadKey)]);
   const remainingOngoing = groups.ongoing.filter(event => !bestIds.has(todayLeadKey(event)));
   const remaining = [...groups.later, ...groups.dropin].filter(event => !bestIds.has(todayLeadKey(event)));
   const curated = groupTodayOptions(remaining);
   const sorted = todayOptions.sort !== 'best';
-  document.getElementById('calendarContent').innerHTML = `<p class="today-result-count" role="status">${events.length} matching event${events.length === 1 ? '' : 's'} today${withoutDistance.length ? ` · ${withoutDistance.length} distance unknown` : ''}</p>` + (sorted ?
+  const currentCount = currentOptions.length + groups.unknown.length + withoutDistance.length;
+  const hasCurrentMatches = currentCount > 0;
+  const hasUnfilteredOptions = !hasCurrentMatches && catalog.some(event =>
+    todayAvailability(event, now).group !== 'earlier' &&
+    eventMatchesSharedFilters(event, {...shared, filters: defaultEventFilters(), includeSearch: false, includeFavorites: false})
+  );
+  const empty = hasCurrentMatches ? '' : hasUnfilteredOptions
+    ? '<div class="today-empty" role="status"><p>Your filters are hiding today’s remaining events.</p><button type="button" class="soft-button" id="clearTodayFilters">Clear filters</button></div>'
+    : '<p class="briefing-quiet">No events are still on today.</p>';
+  document.getElementById('calendarContent').innerHTML = `<p class="today-result-count" role="status" tabindex="-1">${currentCount} option${currentCount === 1 ? '' : 's'} left today${withoutDistance.length ? ` · ${withoutDistance.length} distance unknown` : ''}</p>` + (sorted ?
     section(sortTodayEvents(currentOptions), 'Events today', '') :
-    section(best, 'Best options today', '', true) +
-    section(remainingOngoing, 'Happening now', '') +
-    (!currentOptions.length ? '<p class="briefing-quiet">No matching events are still on today.</p>' : '') +
+    section(saved, 'Saved today', '', true) +
+    section(happening, 'Happening now', '', true) +
+    section(best, 'Best later starts', '', true) +
+    section(remainingOngoing, 'Other events in progress', '') +
     section(curated.commander, 'More Commander options', '') +
     section(curated.other, 'Something different', '') +
     (curated.far.length ? `<details class="today-earlier today-far"><summary>Farther afield · 20+ miles (${curated.far.length})</summary>${section(curated.far, 'Worth the trip?', '')}</details>` : '')) +
-    section(groups.unknown, 'Time needs checking', 'These listings do not establish a reliable start time.') +
+    empty + section(sorted ? groups.unknown : groups.unknown.filter(event => !savedIds.has(todayLeadKey(event))), 'Time needs checking', 'These listings do not establish a reliable start time.') +
     section(withoutDistance, 'Distance unknown', 'Not counted inside your radius.') +
     (groups.earlier.length ? `<details class="today-earlier"><summary>Earlier today (${groups.earlier.length})</summary>${section(groups.earlier, 'Earlier starts', 'Kept for reference, not recommended as upcoming starts.')}</details>` : '') +
     todayOpenPlaces() + '<button class="soft-button" data-route="events">Browse future dates in Events →</button>';
-  document.getElementById('activeFilterCount').textContent = activeFilterCount();
-  document.getElementById('activeFilterCount').classList.toggle('hidden', activeFilterCount() === 0);
+  const advancedCount = activeFilterCount({ignoreDistance:true});
+  document.getElementById('activeFilterCount').textContent = advancedCount;
+  document.getElementById('activeFilterCount').classList.toggle('hidden', advancedCount === 0);
+  const filterCount = Number(Boolean(todayOptions.radius)) + Number(todayOptions.favorites) +
+    Number(Boolean(todayOptions.format && todayOptions.format !== 'all')) + advancedCount + Number(state.favoritesOnly);
+  const badge = document.getElementById('todayFilterCount');
+  badge.textContent = filterCount;
+  badge.classList.toggle('hidden', filterCount === 0);
+}
+
+function isGoodTodayNow(event, now) {
+  const availability = todayAvailability(event, now);
+  if (!['ongoing', 'dropin'].includes(availability.group)) return false;
+  const hours = todayHoursInfo(store(event.storeId), now);
+  if (hours.verified && (!hours.isOpen || hours.remainingMinutes < 60)) return false;
+  return availability.group === 'ongoing' ? availability.remainingMinutes >= 60 : hours.verified;
 }
 
 function groupTodayOptions(events) {
@@ -2924,11 +2950,18 @@ function setupTodayControls() {
   const controls = document.createElement('div');
   controls.id = 'todayControls';
   controls.className = 'today-controls';
-  controls.innerHTML = `<label class="today-search">Search today<input type="search" id="todaySearch" placeholder="Store, event, or format" value="${escapeHtml(todayOptions.query)}"></label><label>Distance<select id="todayRadius"><option value="">Any distance</option>${[5,10,15,20].map(n => `<option value="${n}">Within ${n} mi</option>`).join('')}</select></label><label>Sort by<select id="todaySort"><option value="best">Best fit</option><option value="distance">Nearest</option><option value="time">Starting soon</option><option value="closing">Open latest</option></select></label><label class="today-favorites"><input id="todayFavorites" type="checkbox">Favorites only</label><button class="text-button" id="todayReset">Reset</button>`;
+  controls.innerHTML = `
+    <label class="today-search"><span>Search today</span><input type="search" id="todaySearch" placeholder="Search today" value="${escapeHtml(todayOptions.query)}"></label>
+    <button type="button" class="soft-button today-filter-toggle" id="todayFilterToggle" aria-expanded="false" aria-controls="todayFilterFields">Filters <span id="todayFilterCount" class="button-count hidden">0</span></button>
+    <div class="today-filter-fields" id="todayFilterFields">
+      <label>Distance<select id="todayRadius"><option value="">Any distance</option>${[5,10,15,20].map(n => `<option value="${n}">Within ${n} mi</option>`).join('')}</select></label>
+      <label>Sort by<select id="todaySort"><option value="best">Best fit</option><option value="distance">Nearest</option><option value="time">Starting soon</option><option value="closing">Open latest</option></select></label>
+      <label>Format<select id="todayFormat"><option value="all">All formats</option><option value="commander">Commander / EDH</option><option value="specials">Prerelease & limited</option><option value="draft">Draft</option></select></label>
+      <label class="today-favorites"><input id="todayFavorites" type="checkbox">Favorites only</label>
+      <button type="button" class="text-button today-advanced-filters" data-action="open-filters">More filters</button>
+      <button type="button" class="text-button" id="todayReset">Reset</button>
+    </div>`;
   document.getElementById('calendarContent').before(controls);
-  const formatControl = document.createElement('label');
-  formatControl.innerHTML = `Format<select id="todayFormat"><option value="all">All formats</option><option value="commander">Commander / EDH</option><option value="specials">Prerelease & limited</option><option value="draft">Draft</option></select>`;
-  controls.querySelector('.today-favorites').before(formatControl);
   controls.querySelector('#todayFormat').value = todayOptions.format || 'all';
   controls.querySelector('#todayRadius').value = todayOptions.radius;
   controls.querySelector('#todaySort').value = todayOptions.sort;
@@ -2943,14 +2976,29 @@ function setupTodayControls() {
     renderFocusedToday();
   };
   controls.addEventListener('input', update);
-  controls.querySelector('#todayReset').onclick = () => {
-    controls.querySelector('#todaySearch').value = '';
-    controls.querySelector('#todayRadius').value = '';
-    controls.querySelector('#todaySort').value = 'best';
-    controls.querySelector('#todayFormat').value = 'all';
-    controls.querySelector('#todayFavorites').checked = false;
-    update();
+  const toggle = controls.querySelector('#todayFilterToggle');
+  toggle.onclick = () => {
+    const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(expanded));
+    controls.dataset.expanded = String(expanded);
   };
+  controls.querySelector('#todayReset').onclick = () => clearTodayFilters({resetSort: true});
+}
+
+function clearTodayFilters({resetSort = false} = {}) {
+  resetFilters();
+  state.search = '';
+  state.favoritesOnly = false;
+  document.getElementById('globalSearch').value = '';
+  document.getElementById('quickSearchResults').classList.add('hidden');
+  const controls = document.getElementById('todayControls');
+  controls.querySelector('#todaySearch').value = '';
+  controls.querySelector('#todayRadius').value = '';
+  controls.querySelector('#todayFormat').value = 'all';
+  controls.querySelector('#todayFavorites').checked = false;
+  if (resetSort) controls.querySelector('#todaySort').value = 'best';
+  controls.dispatchEvent(new Event('input'));
+  if (!resetSort) document.querySelector('.today-result-count')?.focus({preventScroll: true});
 }
 
 function todayWithinRadius(event) {
@@ -2996,8 +3044,12 @@ function groupTodayListings(events) {
     // Same-title/time presentation group, not an assertion of identical rules.
     // Every underlying listing remains accessible; no canonical record is merged.
     const key = JSON.stringify([event.storeId || '', event.communityId || '', dateKey(event.occurrenceDate), eventStartTime(event), event.title.toLowerCase().replace(/\bcausal commander\b/g, 'casual commander').replace(/[^a-z0-9]/g, ''), String(event.format || '').toLowerCase(), event.entryFee]);
-    if (!grouped.has(key)) grouped.set(key, { ...event, alternateListings: [] });
-    else grouped.get(key).alternateListings.push(event);
+    const current = grouped.get(key);
+    if (!current) grouped.set(key, { ...event, alternateListings: [] });
+    else if (eventFavoriteTier(event) > eventFavoriteTier(current)) {
+      const { alternateListings, ...previous } = current;
+      grouped.set(key, { ...event, alternateListings: [previous, ...alternateListings] });
+    } else current.alternateListings.push(event);
   }
   return [...grouped.values()];
 }
@@ -3021,7 +3073,7 @@ function todayAvailability(event, now = new Date()) {
     if (end <= start) end.setDate(end.getDate() + 1);
     if (end <= now) return { group: 'earlier', label: 'Ended' };
     if (event.occurrenceStatus === 'confirmed' && Number.isFinite(end.getTime())) {
-      return { group: 'ongoing', label: 'In progress · check if you can join' };
+      return { group: 'ongoing', label: 'In progress · check if you can join', remainingMinutes: (end - now) / 60000 };
     }
   }
   const dropin = /casual|open play|free play|all day|drop.in/i.test(event.title || '') && !/tournament|draft|sealed|prerelease/i.test(event.title || '');
@@ -5605,6 +5657,7 @@ function renderPlacePickerSummary(visiblePlaces, hiddenPlaces) {
 function openFilters() {
   document.getElementById('filterDrawer').classList.add('open');
   document.getElementById('filterDrawer').setAttribute('aria-hidden', 'false');
+  document.getElementById('distanceFilter').closest('fieldset').hidden = state.route === 'today';
   document.getElementById('drawerScrim').classList.remove('hidden');
 }
 
@@ -5625,8 +5678,12 @@ function applyFilters() {
   renderCurrentRoute();
 }
 
+function defaultEventFilters() {
+  return { research: ['partial', 'wizards-discovery'], confidence: ['high', 'medium', 'low'], planningGroups: ['limited', 'best', 'promising', 'verify', 'maybe'], distance: 30, hideCompetitive: true, onlyFree: false };
+}
+
 function resetFilters() {
-  state.filters = { research: ['partial', 'wizards-discovery'], confidence: ['high', 'medium', 'low'], planningGroups: ['limited', 'best', 'promising', 'verify', 'maybe'], distance: 30, hideCompetitive: true, onlyFree: false };
+  state.filters = defaultEventFilters();
   document.querySelectorAll('input[name="research"], input[name="confidence"]').forEach((input) => input.checked = true);
   document.querySelectorAll('input[name="planningGroup"]').forEach((input) => input.checked = input.value !== 'hidden');
   document.getElementById('distanceFilter').value = 30;
@@ -5635,12 +5692,12 @@ function resetFilters() {
   document.getElementById('onlyFree').checked = false;
 }
 
-function activeFilterCount() {
+function activeFilterCount({ignoreDistance = false} = {}) {
   let count = 0;
   if (state.filters.research.length < 2) count++;
   if (state.filters.confidence.length < 3) count++;
   if ((state.filters.planningGroups || []).length !== 5 || state.filters.planningGroups.includes('hidden')) count++;
-  if (state.filters.distance !== 30) count++;
+  if (!ignoreDistance && state.filters.distance !== 30) count++;
   if (!state.filters.hideCompetitive) count++;
   if (state.filters.onlyFree) count++;
   return count;

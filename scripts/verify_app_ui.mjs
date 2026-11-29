@@ -169,25 +169,56 @@ async function main() {
       await page.evaluate(() => navigate('today'));
       const card = page.locator('.today-quick-event').filter({has: page.locator(`[data-event-id="${eventId}"]`)});
       for (const width of [1400, 390]) {
-        await page.setViewportSize({width, height:950});
+        await page.setViewportSize({width, height:width === 390 ? 844 : 950});
         if (!await card.isVisible()) throw new Error('Confirmed ongoing Commander is hidden');
         assertText(await card.innerText(), 'Ends 10 PM', 'listed end');
         assertText(await card.innerText(), 'In progress · check if you can join', 'late arrival caveat');
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error(`Today overflows at ${width}px`);
+        if (width === 390) {
+          if (await page.locator('#todayRadius').isVisible()) throw new Error('Phone filters should start collapsed');
+          const position = await page.evaluate(() => ({
+            title: Math.round(document.querySelector('.today-quick-event .today-card-title').getBoundingClientRect().top),
+            hours: Math.round(document.querySelector('.today-quick-event .today-card-hours').getBoundingClientRect().top),
+            nav: Math.round(document.querySelector('.mobile-nav').getBoundingClientRect().top)
+          }));
+          if (position.title >= 545 || position.hours >= position.nav) throw new Error(`Phone controls hide the first event or hours: ${JSON.stringify(position)}`);
+          await page.screenshot({path:'work/today-compact-audit-phone.png',animations:'disabled'});
+          pass('Phone first-card layout', `Title at ${position.title}px; hours at ${position.hours}px; bottom navigation at ${position.nav}px`);
+        }
       }
+      const nowHeading = page.getByRole('heading', {name:'Happening now', exact:true});
+      const laterHeading = page.getByRole('heading', {name:'Best later starts', exact:true});
+      if ((await nowHeading.boundingBox()).y >= (await laterHeading.boundingBox()).y) throw new Error('Happening-now options must precede later starts');
       await page.evaluate(id => {
         state.personal.interested[`${id}:2026-11-28`] = true;
         renderFocusedToday();
       }, eventId);
-      if (!await page.locator(`.today-best-options [data-event-id="${eventId}"]`).first().isVisible()) throw new Error('Explicit interest did not prioritize the ongoing event');
+      const saved = page.locator('.today-focus-section').filter({has:page.getByRole('heading', {name:'Saved today', exact:true})});
+      if (!await saved.locator(`[data-event-id="${eventId}"]`).first().isVisible()) throw new Error('Explicit interest did not prioritize the ongoing event');
+      if ((await saved.boundingBox()).y >= (await laterHeading.boundingBox()).y) throw new Error('Saved events must precede later starts');
+      await page.locator('#todayFilterToggle').click();
+      await page.locator('.today-advanced-filters').click();
+      if (await page.locator('#distanceFilter').isVisible()) throw new Error('Today exposes a redundant distance control');
+      await page.keyboard.press('Escape');
       await page.evaluate(() => { store('contra-coffee-tea-orange').distanceMiles = null; });
       await page.locator('#todayRadius').selectOption('20');
       const distanceSection = page.locator('.today-focus-section').filter({ has: page.getByRole('heading', { name: 'Distance unknown', exact: true }) });
       if (!await distanceSection.locator(`[data-event-id="${eventId}"]`).first().isVisible()) throw new Error('Missing distance silently hid Contra under the radius filter');
       await page.locator('#todayRadius').selectOption('');
+      await page.locator('#todayFilterToggle').click();
+      await page.locator('#todaySearch').fill('zzz-no-matching-events-123');
+      assertText(await page.locator('.today-empty').innerText(), 'Your filters are hiding today’s remaining events.', 'filter empty message');
+      await page.locator('#clearTodayFilters').click();
+      if (!await card.isVisible() || await page.locator('#todaySearch').inputValue()) throw new Error('Clearing blocked filters did not restore Contra');
+      await page.evaluate(() => { state.filters.confidence = []; renderFocusedToday(); });
+      await page.locator('#clearTodayFilters').click();
+      if (!await card.isVisible()) throw new Error('Recovery did not clear the shared filters');
       await page.clock.setFixedTime(new Date('2026-11-28T22:00:00-08:00'));
       await page.evaluate(() => renderFocusedToday());
       if (await card.isVisible() || !await page.locator('.today-earlier').filter({has: card}).count()) throw new Error('Ended event should appear only under Earlier today');
+      await page.evaluate(id => { DATA.events = DATA.events.filter(event => event.id === id); renderFocusedToday(); }, eventId);
+      assertText(await page.locator('#calendarContent').innerText(), 'No events are still on today.', 'genuine no-events message');
+      if (await page.locator('#clearTodayFilters').count()) throw new Error('Genuine end-of-day promoted an irrelevant filter reset');
       const unratedMarkup = await page.evaluate(() => placeEvaluationSummary({
         id: 'fixture-unrated', name: 'Unrated venue', assessment: {}, sourceIds: [], researchStatus: 'partial'
       }));
@@ -224,6 +255,7 @@ async function main() {
         const columns = await page.locator('.today-focus-list').first().evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
         if (columns>3 || (width===390 && columns!==1)) throw new Error('Wrong column count');
       }
+      await page.locator('#todayFilterToggle').click();
       await page.locator('#todaySort').selectOption('distance');
       if (await page.locator('.today-far').count()) throw new Error('Curation overrides explicit sort');
       pass('Distinct curation groups, recoverable distant events, concise cards, max three columns, explicit sort preserved');
