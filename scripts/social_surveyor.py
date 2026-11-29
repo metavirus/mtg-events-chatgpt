@@ -179,7 +179,7 @@ WEEKDAYS = {
 MONTH_DAY_RE = re.compile(
     r"\b("
     + "|".join(sorted(MONTHS, key=len, reverse=True))
-    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,\s*(20\d{2}))?\b",
+    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\b",
     re.IGNORECASE,
 )
 SLASH_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(20\d{2}|\d{2}))?\b")
@@ -361,9 +361,15 @@ def candidate_text(candidate: dict[str, Any]) -> str:
 
 
 def candidate_text_raw(candidate: dict[str, Any]) -> str:
-    return " ".join(
-        str(candidate.get(key) or "") for key in ("alt", "nearbyText", "text")
-    ).strip()
+    alt = str(candidate.get("alt") or "")
+    # Generated Instagram alt text can begin with the upload date, not
+    # the date printed on the flyer. Do not pass that prefix to event parsing.
+    boilerplate = re.match(r"^(?:photo|video) by [^.\n]{1,180}? on ", alt, re.I)
+    if boilerplate:
+        posted = MONTH_DAY_RE.match(alt, boilerplate.end())
+        if posted and posted.group(3):
+            alt = alt[posted.end():].lstrip(" .:\u2013-")
+    return " ".join([alt, str(candidate.get("nearbyText") or ""), str(candidate.get("text") or "")]).strip()
 
 
 def parse_time_value(text: str) -> str | None:
@@ -474,6 +480,7 @@ def structured_hours_change(text: str, *, today: date | None = None) -> dict[str
 def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
     today = today or survey_day()
     lowered = text.lower()
+    explicit_dates = set()
     for match in MONTH_DAY_RE.finditer(text):
         month = MONTHS[match.group(1).lower().rstrip(".")]
         day = int(match.group(2))
@@ -482,7 +489,7 @@ def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
             candidate = date(year, month, day)
         except ValueError:
             continue
-        return candidate.isoformat()
+        explicit_dates.add(candidate)
 
     for match in SLASH_DATE_RE.finditer(text):
         month = int(match.group(1))
@@ -495,7 +502,9 @@ def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
             candidate = date(year, month, day)
         except ValueError:
             continue
-        return candidate.isoformat()
+        explicit_dates.add(candidate)
+    if explicit_dates:
+        return next(iter(explicit_dates)).isoformat() if len(explicit_dates) == 1 else None
     if re.search(r"\btomorrow\b", lowered):
         return (today + timedelta(days=1)).isoformat()
     if re.search(r"\b(?:today|tonight)\b", lowered):
