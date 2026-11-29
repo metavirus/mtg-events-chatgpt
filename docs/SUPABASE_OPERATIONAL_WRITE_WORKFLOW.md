@@ -433,6 +433,9 @@ enrolls a route or writes its messages to Supabase. Read counts are separate
 from mapped coverage; zero visible threads does not prove the server has none.
 For a Windows dry run, `DISCORD_SURVEY_DIAGNOSTIC_TERM` optionally counts same-day
 mentions before and after classification without printing message text.
+The summary separates verified mapped routes from optional discovery skips. If
+the newest bounded window starts after the saved Discord cursor, the runner
+reports a possible history gap and does not advance that cursor.
 
 November 18 scheduled proof `44406280437` verified 26/26 channel reads, 26
 watchlist updates, and nine surface summaries with no write failures. It

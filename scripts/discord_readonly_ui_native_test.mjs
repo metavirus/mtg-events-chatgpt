@@ -359,7 +359,9 @@ async function verifyStage(page, stageName, options = {}) {
       throw new Error(`expected server label not proven in shell title: ${serverName}`);
     }
     if (!expectedChannel || !title.includes(expectedChannel)) {
-      throw new Error(`expected channel label not proven in shell title: ${channelName}`);
+      const error = new Error(`expected channel label not proven in shell title: ${options.channelLabel || channelName}`);
+      error.code = 'CHANNEL_LABEL_UNVERIFIED';
+      throw error;
     }
   }
   const lurker = networkBlocks.find(isLurkerRequest);
@@ -683,6 +685,7 @@ async function markAndInspectNavigation(page) {
           ''
         ).replace(/\s+/g, ' ').trim();
         const row = anchor.closest('[role="treeitem"], li') || anchor;
+        const visibleName = anchor.querySelector('[class^="name_"], [class*=" name_"], [class^="channelName_"]')?.textContent?.trim();
         const marker = [
           anchor.getAttribute('data-list-item-id'), row.getAttribute('data-list-item-id'),
           anchor.getAttribute('class'), row.getAttribute('class')
@@ -693,8 +696,9 @@ async function markAndInspectNavigation(page) {
         const notText = /\b(?:voice|stage|forum|media) channel\b/i.test(label);
         return {
           href: anchor.getAttribute('href'),
-          label: label.replace(/^#\s*/, '').replace(/(?:\s+|[,(:]\s*)text channel\b.*$/i, '')
-            .replace(/\s*[,(:]\s*(?:active\s+)?thread(?:$|[),].*$)/i, '').trim(),
+          label: (visibleName || label).replace(/^#\s*/, '').replace(/(?:\s+|[,(:]\s*)text channel\b.*$/i, '')
+            .replace(/\s*[,(:]\s*(?:active\s+)?thread(?:$|[),].*$)/i, '')
+            .replace(/,?\s+(?:unread|\d+ mentions?)\b.*$/i, '').trim(),
           kind: thread ? 'thread' : !notText && (/\btext channel\b/i.test(label) || /^#/.test(label)) ? 'channel' : null,
           active: Boolean(row.querySelector('[class*="unread" i], [class*="mention" i]')) ||
             /\b(?:unread|mention|active thread)\b/i.test(label)
@@ -1024,7 +1028,8 @@ async function sampleVisibleDiscovery(page) {
     visibleRouteCount: inventory.visibleGuildChannels.length,
     visibleChannels: visible.channels.map((row) => row.href),
     visibleThreads: visible.threads.map((row) => row.href),
-    reads: []
+    reads: [],
+    unverifiedRoutes: 0
   };
   const budget = [...selection.threads, ...selection.channels];
   try {
@@ -1043,9 +1048,18 @@ async function sampleVisibleDiscovery(page) {
       requestStage = 'channel_selection';
       await controlledNavigationClick(page, 'channel', route.href, true);
       requestStage = 'message_rendering';
-      await verifyStage(page, 'discovery_destination_verified', {
-        expectExactRoute: true, channelLabel: route.label, waitMs: 2200
-      });
+      try {
+        await verifyStage(page, 'discovery_destination_verified', {
+          expectExactRoute: true, channelLabel: route.label, waitMs: 2200
+        });
+      } catch (error) {
+        if (error.code !== 'CHANNEL_LABEL_UNVERIFIED') throw error;
+        // No discovery messages were read. Still enforce the full state and
+        // mutation guard, then keep the independently verified mapped result.
+        await verifyStage(page, 'discovery_destination_skipped', { waitMs: 0 });
+        result.discovery.unverifiedRoutes += 1;
+        break;
+      }
       const observed = await classifyBoundedWindows(page, route.label);
       await verifyStage(page, 'discovery_read_verified', {
         expectExactRoute: true, channelLabel: route.label, waitMs: 50

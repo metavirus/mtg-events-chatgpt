@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseDiscordDiscoveryRoutes, countDiscordDiagnosticMatches } from './lib/discord_route_discovery.mjs';
+import { deriveOverallOutcome, discordHistoryGap } from './run_discord_daily_survey.mjs';
 
 const row = (id, kind, active = false, guild = '21') => ({
   href: `/channels/${guild}/${id}`, label: `Route ${id}`, kind, active
@@ -34,4 +35,13 @@ test('the optional diagnostic counts only the local survey day', () => {
   ];
   assert.equal(countDiscordDiagnosticMatches(messages, 'LOCAL MEETUP', '2026-11-28'), 1);
   assert.equal(countDiscordDiagnosticMatches(messages, ''), 0);
+});
+
+test('a newer bounded history window cannot silently advance an older cursor', () => {
+  const window = { firstSeenMessageId: '1576292103175151737', lastSeenMessageId: '1576355305929834815', messageCount: 9 };
+  assert.equal(discordHistoryGap('1576292103175151736', window), true);
+  assert.equal(discordHistoryGap(window.firstSeenMessageId, window), false);
+  assert.equal(discordHistoryGap(null, window), false);
+  assert.equal(deriveOverallOutcome({ selectedCount: 1, results: [{ historyGap: true }] }), 'partial_success');
+  assert.equal(deriveOverallOutcome({ selectedCount: 0, results: [] }), 'failed');
 });
