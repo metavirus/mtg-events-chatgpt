@@ -110,6 +110,7 @@ async function main() {
   try {
     const page = await browser.newPage({
       viewport: { width: 1400, height: 950 },
+      ...(scenario === 'today-ongoing-commander' ? { timezoneId: 'America/Los_Angeles' } : {}),
       ...(offlineSmoke ? { serviceWorkers: 'block' } : {}),
     });
     if (offlineSmoke) {
@@ -160,6 +161,39 @@ async function main() {
         throw new Error('App shell reported a JavaScript error');
       }
       pass('local app shell and script loaded with outbound requests blocked');
+    } else if (scenario === 'today-ongoing-commander') {
+      const eventId = 'contra-coffee-tea-commander-night-2026-11-28';
+      await page.clock.setFixedTime(new Date('2026-11-28T17:35:00-08:00'));
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(id => typeof DATA !== 'undefined' && DATA.events.some(event => event.id === id), eventId);
+      await page.evaluate(() => navigate('today'));
+      const card = page.locator('.today-quick-event').filter({has: page.locator(`[data-event-id="${eventId}"]`)});
+      for (const width of [1400, 390]) {
+        await page.setViewportSize({width, height:950});
+        if (!await card.isVisible()) throw new Error('Confirmed ongoing Commander is hidden');
+        assertText(await card.innerText(), 'Ends 10 PM', 'listed end');
+        assertText(await card.innerText(), 'In progress · check if you can join', 'late arrival caveat');
+        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error(`Today overflows at ${width}px`);
+      }
+      await page.evaluate(id => {
+        state.personal.interested[`${id}:2026-11-28`] = true;
+        renderFocusedToday();
+      }, eventId);
+      if (!await page.locator(`.today-best-options [data-event-id="${eventId}"]`).first().isVisible()) throw new Error('Explicit interest did not prioritize the ongoing event');
+      await page.evaluate(() => { store('contra-coffee-tea-orange').distanceMiles = null; });
+      await page.locator('#todayRadius').selectOption('20');
+      const distanceSection = page.locator('.today-focus-section').filter({ has: page.getByRole('heading', { name: 'Distance unknown', exact: true }) });
+      if (!await distanceSection.locator(`[data-event-id="${eventId}"]`).first().isVisible()) throw new Error('Missing distance silently hid Contra under the radius filter');
+      await page.locator('#todayRadius').selectOption('');
+      await page.clock.setFixedTime(new Date('2026-11-28T22:00:00-08:00'));
+      await page.evaluate(() => renderFocusedToday());
+      if (await card.isVisible() || !await page.locator('.today-earlier').filter({has: card}).count()) throw new Error('Ended event should appear only under Earlier today');
+      const unratedMarkup = await page.evaluate(() => placeEvaluationSummary({
+        id: 'fixture-unrated', name: 'Unrated venue', assessment: {}, sourceIds: [], researchStatus: 'partial'
+      }));
+      assertText(unratedMarkup, 'Not rated', 'unrated fit label');
+      if (/3\.0|pod formation|open questions|cautions/i.test(unratedMarkup)) throw new Error('Unrated venue renders invented grade or evidence');
+      pass('Confirmed ongoing Commander stays visible, interest ranks first, ended events collapse, and missing fit evidence stays neutral');
     } else if (scenario === 'today-curation') {
       await page.clock.setFixedTime(new Date('2026-11-10T08:00:00-08:00'));
       await page.goto(target, {waitUntil:'domcontentloaded'});

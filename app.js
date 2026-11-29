@@ -2631,6 +2631,7 @@ function isPlaceLowFit(place) {
 function normalizedEvaluation(place) {
   const explicit = place.evaluation || {};
   const fitScore = fitScoreFor(place);
+  const hasFitRating = Number.isFinite(explicit.fitScore) || Boolean(explicit.fitGrade);
   const positives = explicit.positives ? [...explicit.positives] : [];
   const cautions = explicit.cautions ? [...explicit.cautions] : [];
   const openQuestions = explicit.openQuestions ? [...explicit.openQuestions] : [];
@@ -2639,15 +2640,12 @@ function normalizedEvaluation(place) {
     if ((place.assessment?.communityContinuity || 0) >= 4) positives.push('Signals suggest better repeat-visit potential than a one-off curiosity stop.');
     if ((place.assessment?.newPlayerIntegration || 0) >= 4 || (place.assessment?.meetupAccessibility || 0) >= 4) positives.push('There are above-baseline signs that solo arrival or joining games could be workable.');
     if ((place.sourceIds || []).length >= 4) positives.push('The connected evidence is strong enough to support a real planning judgment now.');
-    if ((place.assessment?.meetupAccessibility || 0) <= 2) cautions.push('Pod formation and solo-arrival mechanics are still not strongly described.');
-    if ((place.assessment?.scheduleReliability || 0) <= 2) cautions.push('Schedule reliability still needs stronger corroboration before relying on it repeatedly.');
-    if ((numericDistance(place) ?? 0) > 15) cautions.push('Distance raises the bar for this place to earn repeat-visit priority.');
-    if (!openQuestions.length) openQuestions.push('Treat unstated proxy policy, bracket language, and pod logistics as unknown unless a source says otherwise.');
   }
   return {
     fitScore,
-    fitGrade: explicit.fitGrade || fitGradeFor(fitScore),
-    confidence: explicit.confidence || confidenceFor(place),
+    hasFitRating,
+    fitGrade: explicit.fitGrade || (hasFitRating ? fitGradeFor(fitScore) : 'Not rated'),
+    confidence: explicit.confidence || (hasFitRating ? confidenceFor(place) : ''),
     candidateStatus: explicit.candidateStatus || candidateStatusFor(place),
     positives,
     cautions,
@@ -2858,11 +2856,16 @@ function renderCalendar() {
 function renderFocusedToday() {
   setupTodayControls();
   const now = new Date();
-  const events = groupTodayListings(buildOccurrences(startOfDay(now), endOfDay(now), false).filter(event => eventMatchesSharedFilters(event, {ignoreDistance:true, includePreset:false}) && !isEventHidden(event) && eventMatchesPreset(event, todayOptions.format || 'all') && todayMatchesControls(event)));
-  const groups = { later: [], dropin: [], unknown: [], earlier: [] };
+  const matching = groupTodayListings(buildOccurrences(startOfDay(now), endOfDay(now), false).filter(event => eventMatchesSharedFilters(event, {ignoreDistance:true, includePreset:false}) && !isEventHidden(event) && eventMatchesPreset(event, todayOptions.format || 'all') && todayMatchesControls(event, {ignoreRadius:true})));
+  const events = matching.filter(event => todayWithinRadius(event));
+  const withoutDistance = todayOptions.radius ? matching.filter(event =>
+    numericDistance(store(event.storeId)) == null && todayAvailability(event, now).group !== 'earlier'
+  ) : [];
+  const groups = { later: [], ongoing: [], dropin: [], unknown: [], earlier: [] };
   for (const event of events) groups[todayAvailability(event, now).group].push(event);
   const section = (items, title, note, best = false) => items.length ? `<section class="today-focus-section${best ? ' today-best-options' : ''}"><div class="today-section-heading"><h2>${title}</h2><span>${note}</span></div><div class="today-focus-list">${items.map(event => todayQuickEvent(event, best)).join('')}</div></section>` : '';
-  const ranked = rankedTodayLeads([...groups.later, ...groups.dropin]);
+  const currentOptions = [...groups.ongoing, ...groups.later, ...groups.dropin];
+  const ranked = rankedTodayLeads(currentOptions);
   const seenHosts = new Set();
   const best = ranked.filter(event => {
     const key = event.storeId || event.communityId || event.id;
@@ -2870,17 +2873,20 @@ function renderFocusedToday() {
     seenHosts.add(key); return true;
   }).slice(0, 3);
   const bestIds = new Set(best.map(todayLeadKey));
+  const remainingOngoing = groups.ongoing.filter(event => !bestIds.has(todayLeadKey(event)));
   const remaining = [...groups.later, ...groups.dropin].filter(event => !bestIds.has(todayLeadKey(event)));
   const curated = groupTodayOptions(remaining);
   const sorted = todayOptions.sort !== 'best';
-  document.getElementById('calendarContent').innerHTML = `<p class="today-result-count" role="status">${events.length} matching event${events.length === 1 ? '' : 's'} today</p>` + (sorted ?
-    section(sortTodayEvents([...groups.later, ...groups.dropin]), 'Events today', '') :
+  document.getElementById('calendarContent').innerHTML = `<p class="today-result-count" role="status">${events.length} matching event${events.length === 1 ? '' : 's'} today${withoutDistance.length ? ` · ${withoutDistance.length} distance unknown` : ''}</p>` + (sorted ?
+    section(sortTodayEvents(currentOptions), 'Events today', '') :
     section(best, 'Best options today', '', true) +
-    (!groups.later.length ? '<p class="briefing-quiet">No matching scheduled starts remain today. Check drop-in possibilities below or browse Events for another day.</p>' : '') +
+    section(remainingOngoing, 'Happening now', '') +
+    (!currentOptions.length ? '<p class="briefing-quiet">No matching events are still on today.</p>' : '') +
     section(curated.commander, 'More Commander options', '') +
     section(curated.other, 'Something different', '') +
     (curated.far.length ? `<details class="today-earlier today-far"><summary>Farther afield · 20+ miles (${curated.far.length})</summary>${section(curated.far, 'Worth the trip?', '')}</details>` : '')) +
     section(groups.unknown, 'Time needs checking', 'These listings do not establish a reliable start time.') +
+    section(withoutDistance, 'Distance unknown', 'Not counted inside your radius.') +
     (groups.earlier.length ? `<details class="today-earlier"><summary>Earlier today (${groups.earlier.length})</summary>${section(groups.earlier, 'Earlier starts', 'Kept for reference, not recommended as upcoming starts.')}</details>` : '') +
     todayOpenPlaces() + '<button class="soft-button" data-route="events">Browse future dates in Events →</button>';
   document.getElementById('activeFilterCount').textContent = activeFilterCount();
@@ -2947,10 +2953,15 @@ function setupTodayControls() {
   };
 }
 
-function todayMatchesControls(event) {
+function todayWithinRadius(event) {
+  if (!todayOptions.radius) return true;
+  const distance = numericDistance(store(event.storeId));
+  return distance != null && distance <= Number(todayOptions.radius);
+}
+
+function todayMatchesControls(event, {ignoreRadius = false} = {}) {
   const place = store(event.storeId);
-  const distance = numericDistance(place);
-  if (todayOptions.radius && (distance == null || distance > Number(todayOptions.radius))) return false;
+  if (!ignoreRadius && !todayWithinRadius(event)) return false;
   if (todayOptions.favorites && !eventMatchesPreset(event, 'favorites')) return false;
   return `${event.title || ''} ${event.format || ''} ${event.eventType || ''} ${place?.name || ''} ${place?.city || ''}`.toLowerCase().includes(todayOptions.query.trim().toLowerCase());
 }
@@ -3009,6 +3020,9 @@ function todayAvailability(event, now = new Date()) {
     end.setHours(h, m, 0, 0);
     if (end <= start) end.setDate(end.getDate() + 1);
     if (end <= now) return { group: 'earlier', label: 'Ended' };
+    if (event.occurrenceStatus === 'confirmed' && Number.isFinite(end.getTime())) {
+      return { group: 'ongoing', label: 'In progress · check if you can join' };
+    }
   }
   const dropin = /casual|open play|free play|all day|drop.in/i.test(event.title || '') && !/tournament|draft|sealed|prerelease/i.test(event.title || '');
   const hours = todayHoursInfo(store(event.storeId), now);
@@ -3548,11 +3562,22 @@ function placeResearchLabel(place) {
 function placeEvaluationSummary(place) {
   const evaluation = normalizedEvaluation(place);
   return `<div class="evaluation-summary" aria-label="Current place evaluation">
-    <button class="evaluation-tile" data-action="explain-scores"><span>Personal fit</span><strong>${escapeHtml(evaluation.fitGrade)}</strong><small>${Number(evaluation.fitScore).toFixed(1)} / 5 · promise for you</small></button>
-    <button class="evaluation-tile" data-action="explain-scores"><span>Confidence</span><strong>${escapeHtml(evaluation.confidence)}</strong><small>How strongly the evidence supports that read</small></button>
-      <button class="evaluation-tile" data-action="explain-scores"><span>Research depth</span><strong>${escapeHtml(placeResearchLabel(place))}</strong><small>${escapeHtml(candidateStatusLabel(evaluation.candidateStatus))}</small></button>
+    <button class="evaluation-tile" data-action="explain-scores"><span>Personal fit</span><strong>${escapeHtml(evaluation.fitGrade)}</strong>${evaluation.hasFitRating ? `<small>${Number(evaluation.fitScore).toFixed(1)} / 5</small>` : ''}</button>
+    ${evaluation.confidence ? `<button class="evaluation-tile" data-action="explain-scores"><span>Confidence</span><strong>${escapeHtml(evaluation.confidence)}</strong></button>` : ''}
+    <button class="evaluation-tile" data-action="explain-scores"><span>Research</span><strong>${escapeHtml(placeResearchLabel(place))}</strong></button>
   </div>
-  <section class="detail-section assessment-snapshot"><div><p class="eyebrow">Pluses</p><ul>${evaluation.positives.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join('') || '<li>No strong positive factors are recorded yet.</li>'}</ul></div><div><p class="eyebrow">Cautions</p><ul>${evaluation.cautions.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join('') || '<li>No specific caution has been recorded yet.</li>'}</ul></div><div><p class="eyebrow">Open questions</p><ul>${evaluation.openQuestions.slice(0, 3).map((item) => `<li>${escapeHtml(item)}</li>`).join('') || '<li>No open question is recorded yet.</li>'}</ul></div></section>`;
+  ${placeEvaluationEvidence(evaluation, 'detail-section assessment-snapshot', 3)}`;
+}
+
+function placeEvaluationEvidence(evaluation, className, limit = Infinity) {
+  const groups = [
+    ['Pluses', evaluation.positives],
+    ['Cautions', evaluation.cautions],
+    ['Open questions', evaluation.openQuestions]
+  ].filter(([, items]) => items.length);
+  return groups.length ? `<section class="${className}">${groups.map(([label, items]) =>
+    `<div><p class="eyebrow">${label}</p><ul>${items.slice(0, limit).map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`
+  ).join('')}</section>` : '';
 }
 
 function placeHoursChip(place) {
@@ -3838,7 +3863,7 @@ function placeListRow(place, hidden = false) {
   const active = place.id === state.selectedPlaceId;
   const favorite = state.personal.favorites[`place:${place.id}`];
   const evaluation = normalizedEvaluation(place);
-  return `<button class="entity-list-item ${active ? 'active' : ''} ${hidden ? 'deprioritized' : ''}" data-place-id="${place.id}">${placeAvatar(place)}<span><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.city)} · ${distanceLabel(place)}</small><em class="${place.researchStatus === 'partial' ? 'mint-text' : 'amber-text'}">${place.researchStatus === 'partial' ? 'Reviewed' : 'Discovery-level'} · ${escapeHtml(evaluation.fitGrade)} · ${escapeHtml(evaluation.confidence)} confidence</em></span><span class="list-heart">${hidden ? '↓' : favorite ? '♥' : ''}</span></button>`;
+  return `<button class="entity-list-item ${active ? 'active' : ''} ${hidden ? 'deprioritized' : ''}" data-place-id="${place.id}">${placeAvatar(place)}<span><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.city)} · ${distanceLabel(place)}</small><em class="${place.researchStatus === 'partial' ? 'mint-text' : 'amber-text'}">${place.researchStatus === 'partial' ? 'Reviewed' : 'Discovery-level'} · ${escapeHtml(evaluation.fitGrade)}${evaluation.confidence ? ` · ${escapeHtml(evaluation.confidence)} confidence` : ''}</em></span><span class="list-heart">${hidden ? '↓' : favorite ? '♥' : ''}</span></button>`;
 }
 
 function renderPlaceDetail(place) {
@@ -5459,12 +5484,15 @@ function toggleHighlightsRail() {
   updateChrome();
 }
 
+function evaluationFitText(evaluation) {
+  return evaluation.hasFitRating ? `${evaluation.fitGrade} · ${evaluation.fitScore.toFixed(1)}/5` : 'Not rated';
+}
+
 function openScoreExplanation(place) {
-  const evaluation = place ? normalizedEvaluation(place) : null;
-  const evidence = evaluation ? `<section class="drawer-section"><p class="eyebrow">Current judgment</p><h2>${escapeHtml(place.name)}: ${escapeHtml(evaluation.fitGrade)} · ${Number(evaluation.fitScore).toFixed(1)}/5</h2><p class="drawer-lead">${escapeHtml(evaluation.confidence)} confidence · ${escapeHtml(placeResearchLabel(place))} research · ${escapeHtml(candidateStatusLabel(evaluation.candidateStatus).toLowerCase())}</p></section>
-    <section class="drawer-section evaluation-evidence"><div><p class="eyebrow">Pluses</p><ul>${evaluation.positives.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div><div><p class="eyebrow">Cautions</p><ul>${evaluation.cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div><div><p class="eyebrow">Open questions</p><ul>${evaluation.openQuestions.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div></section>` : '';
-  const breakdown = place ? `<section class="drawer-section"><p class="eyebrow">Dimension breakdown</p><h2>What pushed the score up or down</h2><div class="dimension-grid">${scoreBreakdown(place)}</div></section>` : '';
-  openDrawer(`<div class="drawer-kicker"><span class="status-chip violet">Scoring guide</span></div><h1 id="drawerTitle">${evaluation ? 'Why this place received its score' : 'How place scores work'}</h1><p class="drawer-lead">Fit and confidence are separate. The grade estimates how good a practical bet the place is for you; confidence describes how strongly the available evidence supports that judgment.</p>${evidence}${breakdown}<section class="drawer-section"><p class="eyebrow">How to read the dimensions</p><div class="truth-list"><div><span class="truth-icon mint">1</span><p><strong>Magic and event fit</strong><br>Relevant Commander, prerelease, sealed, and draft opportunity without rewarding poor-fit competitive volume.</p></div><div><span class="truth-icon sky">2</span><p><strong>Solo-arrival and community fit</strong><br>Explicit welcoming or pairing help is a positive. Ordinary silence is neutral rather than a penalty.</p></div><div><span class="truth-icon amber">3</span><p><strong>Practical fit</strong><br>Distance, schedule reliability, physical environment, and realistic repeat-visit value.</p></div><div><span class="truth-icon coral">4</span><p><strong>Confidence</strong><br>Evidence depth and agreement across official, social, community, and user-observation sources.</p></div></div></section><section class="drawer-section"><p class="eyebrow">Important caveat</p><p>These are transparent working judgments, not objective truths. They should change when research deepens or your own visits provide better evidence.</p></section>`);
+  const evaluation = place && normalizedEvaluation(place);
+  const evidence = evaluation ? placeEvaluationEvidence(evaluation, 'drawer-section evaluation-evidence') : '';
+  const title = evaluation ? `${place.name}: ${evaluationFitText(evaluation)}` : 'How fit ratings work';
+  openDrawer(`<div class="drawer-kicker"><span class="status-chip violet">Personal fit</span></div><h1 id="drawerTitle">${escapeHtml(title)}</h1><p class="drawer-lead">Your interests and visits matter. Missing online details about pods, brackets, or proxies don’t count against a place.</p>${evidence}`);
 }
 
 function openDiscoveryQueue() {
@@ -5474,7 +5502,7 @@ function openDiscoveryQueue() {
 
 function openReviewedPlaces() {
   const places = DATA.stores.filter((place) => place.researchStatus === 'partial' && !isPlaceHidden(place.id)).sort((a, b) => storeScore(b) - storeScore(a));
-  openDrawer(`<div class="drawer-kicker"><span class="status-chip mint">Reviewed places</span></div><h1 id="drawerTitle">Places with deeper work</h1><p class="drawer-lead">These places have moved beyond raw discovery and now support a real planning judgment.</p><section class="drawer-section"><div class="place-occurrences">${places.map((place) => { const evaluation = normalizedEvaluation(place); return `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>${escapeHtml(evaluation.fitGrade)}</strong>${Number(evaluation.fitScore).toFixed(1)}</time><span><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.city)} · ${distanceLabel(place)}</small></span><span class="status-chip ${evaluation.candidateStatus === 'promoted' ? 'mint' : 'amber'}">${escapeHtml(candidateStatusLabel(evaluation.candidateStatus))}</span></button>`; }).join('')}</div></section>`);
+  openDrawer(`<div class="drawer-kicker"><span class="status-chip mint">Reviewed places</span></div><h1 id="drawerTitle">Places with deeper work</h1><p class="drawer-lead">These places have moved beyond raw discovery and now support a real planning judgment.</p><section class="drawer-section"><div class="place-occurrences">${places.map((place) => { const evaluation = normalizedEvaluation(place); return `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>${escapeHtml(evaluation.fitGrade)}</strong>${evaluation.hasFitRating ? Number(evaluation.fitScore).toFixed(1) : ''}</time><span><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.city)} · ${distanceLabel(place)}</small></span><span class="status-chip ${evaluation.candidateStatus === 'promoted' ? 'mint' : 'amber'}">${escapeHtml(candidateStatusLabel(evaluation.candidateStatus))}</span></button>`; }).join('')}</div></section>`);
 }
 
 function candidateStatusLabel(status) {
@@ -5508,12 +5536,12 @@ function openHighlightsHub() {
   const events = notableEvents(6);
   const places = rankedStores().filter((place) => place.researchStatus === 'partial').slice(0, 6);
   const alerts = DATA.stores.filter((place) => place.researchStatus !== 'partial' && !isPlaceHidden(place.id)).slice(0, 5);
-  openDrawer(`<div class="drawer-kicker"><span class="status-chip violet">Signals hub</span></div><h1 id="drawerTitle">Side-panel signals</h1><p class="drawer-lead">When the window gets tighter, use this drawer to reach the Today page highlights without hunting for where they went.</p><section class="drawer-section"><div class="section-title-row"><div><p class="eyebrow amber">Fresh signals</p><h2>New & notable</h2></div><button class="text-button" data-action="show-fresh-signals">Open full list</button></div><div class="day-drawer-list">${events.length ? events.map((event) => eventCard(event)).join('') : '<p class="muted-copy">No notable items are visible right now.</p>'}</div></section><section class="drawer-section"><div class="section-title-row"><div><p class="eyebrow mint">For you</p><h2>Promising nearby</h2></div><button class="text-button" data-action="show-promising-nearby">Open full list</button></div><div class="place-occurrences">${places.length ? places.map((place, index) => { const evaluation = normalizedEvaluation(place); return `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>${String(index + 1).padStart(2, '0')}</strong>fit</time><span><strong>${escapeHtml(place.name)}</strong><small>${distanceLabel(place)} · ${escapeHtml(evaluation.fitGrade)} · ${Number(evaluation.fitScore).toFixed(1)}/5</small></span><span class="status-chip ${evaluation.candidateStatus === 'promoted' ? 'mint' : 'amber'}">${evaluation.candidateStatus === 'promoted' ? 'Promoted' : 'Working'}</span></button>`; }).join('') : '<p class="muted-copy">No reviewed places are available yet.</p>'}</div></section><section class="drawer-section"><div class="section-title-row"><div><p class="eyebrow coral">Check first</p><h2>Research alerts</h2></div><button class="text-button" data-route="research">See coverage</button></div><div class="place-occurrences">${alerts.length ? alerts.map((place) => `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>?</strong>queue</time><span><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.city)} · ${truncate(place.assessmentNotes || 'Needs more corroboration', 95)}</small></span><span class="status-chip amber">Discovery</span></button>`).join('') : '<p class="muted-copy">No immediate research alerts are queued.</p>'}</div></section>`);
+  openDrawer(`<div class="drawer-kicker"><span class="status-chip violet">Signals hub</span></div><h1 id="drawerTitle">Side-panel signals</h1><p class="drawer-lead">When the window gets tighter, use this drawer to reach the Today page highlights without hunting for where they went.</p><section class="drawer-section"><div class="section-title-row"><div><p class="eyebrow amber">Fresh signals</p><h2>New & notable</h2></div><button class="text-button" data-action="show-fresh-signals">Open full list</button></div><div class="day-drawer-list">${events.length ? events.map((event) => eventCard(event)).join('') : '<p class="muted-copy">No notable items are visible right now.</p>'}</div></section><section class="drawer-section"><div class="section-title-row"><div><p class="eyebrow mint">For you</p><h2>Promising nearby</h2></div><button class="text-button" data-action="show-promising-nearby">Open full list</button></div><div class="place-occurrences">${places.length ? places.map((place, index) => { const evaluation = normalizedEvaluation(place); return `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>${String(index + 1).padStart(2, '0')}</strong>fit</time><span><strong>${escapeHtml(place.name)}</strong><small>${distanceLabel(place)} · ${escapeHtml(evaluationFitText(evaluation))}</small></span><span class="status-chip ${evaluation.candidateStatus === 'promoted' ? 'mint' : 'amber'}">${evaluation.candidateStatus === 'promoted' ? 'Promoted' : 'Working'}</span></button>`; }).join('') : '<p class="muted-copy">No reviewed places are available yet.</p>'}</div></section><section class="drawer-section"><div class="section-title-row"><div><p class="eyebrow coral">Check first</p><h2>Research alerts</h2></div><button class="text-button" data-route="research">See coverage</button></div><div class="place-occurrences">${alerts.length ? alerts.map((place) => `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>?</strong>queue</time><span><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.city)} · ${truncate(place.assessmentNotes || 'Needs more corroboration', 95)}</small></span><span class="status-chip amber">Discovery</span></button>`).join('') : '<p class="muted-copy">No immediate research alerts are queued.</p>'}</div></section>`);
 }
 
 function openPromisingNearby() {
   const places = rankedStores().filter((place) => place.researchStatus === 'partial').slice(0, 12);
-  openDrawer(`<div class="drawer-kicker"><span class="status-chip mint">For you</span></div><h1 id="drawerTitle">Promising nearby</h1><p class="drawer-lead">Reviewed places that currently look like the most practical bets for repeat play and local pod-building.</p><section class="drawer-section"><div class="place-occurrences">${places.map((place, index) => { const evaluation = normalizedEvaluation(place); return `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>${String(index + 1).padStart(2, '0')}</strong>fit</time><span><strong>${escapeHtml(place.name)}</strong><small>${distanceLabel(place)} · ${escapeHtml(evaluation.fitGrade)} · ${Number(evaluation.fitScore).toFixed(1)}/5</small></span><span class="status-chip ${evaluation.candidateStatus === 'promoted' ? 'mint' : 'amber'}">${evaluation.candidateStatus === 'promoted' ? 'Promoted' : 'Working'}</span></button>`; }).join('')}</div></section><section class="drawer-section"><p class="eyebrow">How to use this</p><div class="truth-list"><div><span class="truth-icon mint">1</span><p><strong>Use it as a short list</strong><br>This is where to start when you want a realistic near-term option rather than the full landscape.</p></div><div><span class="truth-icon amber">2</span><p><strong>Not a permanent verdict</strong><br>Rank can move as we deepen research, add your visit notes, or learn something better about solo-arrival fit.</p></div></div></section>`);
+  openDrawer(`<div class="drawer-kicker"><span class="status-chip mint">For you</span></div><h1 id="drawerTitle">Promising nearby</h1><p class="drawer-lead">Reviewed places that currently look like the most practical bets for repeat play and local pod-building.</p><section class="drawer-section"><div class="place-occurrences">${places.map((place, index) => { const evaluation = normalizedEvaluation(place); return `<button class="occurrence-row" data-place-id="${place.id}"><time><strong>${String(index + 1).padStart(2, '0')}</strong>fit</time><span><strong>${escapeHtml(place.name)}</strong><small>${distanceLabel(place)} · ${escapeHtml(evaluationFitText(evaluation))}</small></span><span class="status-chip ${evaluation.candidateStatus === 'promoted' ? 'mint' : 'amber'}">${evaluation.candidateStatus === 'promoted' ? 'Promoted' : 'Working'}</span></button>`; }).join('')}</div></section><section class="drawer-section"><p class="eyebrow">How to use this</p><div class="truth-list"><div><span class="truth-icon mint">1</span><p><strong>Use it as a short list</strong><br>This is where to start when you want a realistic near-term option rather than the full landscape.</p></div><div><span class="truth-icon amber">2</span><p><strong>Not a permanent verdict</strong><br>Rank can move as we deepen research, add your visit notes, or learn something better about solo-arrival fit.</p></div></div></section>`);
 }
 
 function openDrawer(html) {

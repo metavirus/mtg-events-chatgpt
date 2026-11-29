@@ -112,6 +112,10 @@ Do not manufacture a blocker from missing routine disclosures. Unstated proxy,
 bracket, solo-arrival, or pod-formation details are neutral unless the available
 evidence makes one of them genuinely decisive. Positive explicit guidance earns
 credit; explicit restrictive guidance counts against fit; silence does neither.
+Do not present an internal ranking default as a finished grade or fill empty
+caution sections with routine unknowns. Explicit interest raises the priority of
+that event and supports trying the venue; it does not imply attendance or
+establish repeat-visit fit.
 
 If a pass cannot answer near-term playability at all, that is usually still
 `discovery`, not a comfortable candidate-grade result.
