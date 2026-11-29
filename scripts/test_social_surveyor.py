@@ -212,6 +212,7 @@ class SocialSurveyorTests(unittest.TestCase):
         self.assertEqual(resolve_social_date("Friday, November 20 at 7 PM", today=today), "2026-11-20")
         self.assertEqual(resolve_social_date("Commander tonight, Nov 29, 7 PM", today=today), "2026-11-29")
         self.assertIsNone(resolve_social_date("Nov 28 Commander at 5 PM; Nov 29 Draft at 7 PM", today=today))
+        self.assertEqual(resolve_social_date("Nov 28 Commander at 5 PM, bracket 2/3", today=today), "2026-11-28")
 
     def test_generated_alt_upload_date_is_not_used_as_an_event_date(self) -> None:
         posts = probe(media=[{
@@ -223,7 +224,7 @@ class SocialSurveyorTests(unittest.TestCase):
         self.assertEqual(event["occurrence_date"], "2026-11-29")
 
     def test_relative_event_uses_post_day_not_scan_day(self) -> None:
-        announcement = {"alt": "Commander night today at 5 PM-10 PM", "link": "https://www.instagram.com/p/commander/"}
+        announcement = {"alt": "Commander night today at 5 PM-10 PM, bracket 2/3", "link": "https://www.instagram.com/p/commander/"}
         with patch("social_surveyor.survey_day", return_value=date(2026, 11, 28)):
             for posted in (None, "2026-11-28T02:00:00Z"):
                 p = probe(media=[announcement | {"publishedAt": posted}])

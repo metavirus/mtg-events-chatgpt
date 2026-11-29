@@ -477,10 +477,8 @@ def structured_hours_change(text: str, *, today: date | None = None) -> dict[str
     }
 
 
-def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
-    today = today or survey_day()
-    lowered = text.lower()
-    explicit_dates = set()
+def explicit_social_dates(text: str, today: date) -> set[date]:
+    explicit_dates: set[date] = set()
     for match in MONTH_DAY_RE.finditer(text):
         month = MONTHS[match.group(1).lower().rstrip(".")]
         day = int(match.group(2))
@@ -492,6 +490,9 @@ def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
         explicit_dates.add(candidate)
 
     for match in SLASH_DATE_RE.finditer(text):
+        preceding = text[max(0, match.start() - 25):match.start()]
+        if re.search(r"\b(?:brackets?|power(?: level)?|rounds?)\s*[:#-]?\s*$", preceding, re.I):
+            continue
         month = int(match.group(1))
         day = int(match.group(2))
         year_text = match.group(3)
@@ -503,6 +504,13 @@ def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
         except ValueError:
             continue
         explicit_dates.add(candidate)
+    return explicit_dates
+
+
+def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
+    today = today or survey_day()
+    lowered = text.lower()
+    explicit_dates = explicit_social_dates(text, today)
     if explicit_dates:
         return next(iter(explicit_dates)).isoformat() if len(explicit_dates) == 1 else None
     if re.search(r"\btomorrow\b", lowered):
@@ -575,7 +583,7 @@ def structured_social_event(source: SocialSource, *, platform: str, probe: dict[
             posted = timestamp.astimezone(PACIFIC).date()
     except ValueError:
         pass
-    if not (MONTH_DAY_RE.search(raw) or SLASH_DATE_RE.search(raw)) and (posted is None or posted > survey_day()):
+    if not explicit_social_dates(raw, posted or survey_day()) and (posted is None or posted > survey_day()):
         return None
     occurrence_date = resolve_social_date(raw, today=posted or survey_day())
     start_time = parse_time_value(raw)
