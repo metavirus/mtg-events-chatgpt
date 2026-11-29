@@ -68,22 +68,30 @@ def discord_status_override_sql(summary: dict | None) -> str:
     attempted = int(summary.get("surfaceWriteAttempted") or 0)
     succeeded = int(summary.get("surfaceWriteSucceeded") or 0)
     failed = int(summary.get("failedWriteCount") or 0)
+    verified = int(summary.get("verifiedRouteCount", selected) or 0)
+    gaps = int(summary.get("historyGapCount") or 0)
+    discovery_skips = int((summary.get("discovery") or {}).get("unverifiedRoutes") or 0)
+    missed = max(0, selected - verified)
     outcome = str(summary["outcome"])
     if outcome == "success":
         text = f"Discord checked {selected} routes; all {attempted} entity updates were saved."
     elif outcome == "partial_success":
-        text = (
-            f"Discord checked {selected} routes; {succeeded} of {attempted} entity updates were saved. "
-            f"{failed} write needs attention."
-        )
+        parts = [f"Discord verified {verified} of {selected} routes."]
+        if gaps:
+            parts.append(f"{gaps} route(s) may have messages outside the sampled window.")
+        if discovery_skips:
+            parts.append(f"{discovery_skips} new route(s) could not be verified.")
+        if failed:
+            parts.append(f"{succeeded} of {attempted} entity updates were saved; {failed} write(s) failed.")
+        text = " ".join(parts)
     else:
-        text = f"Discord checked {selected} routes, but its canonical write phase failed and needs attention."
+        text = f"Discord survey failed. {verified} of {selected} routes verified; {failed} write(s) failed."
     return f"""
 
 update public.daily_agent_status
 set
   latest_result = {sql_literal(outcome)},
-  attention_count = greatest(attention_count, {failed}),
+  attention_count = greatest(attention_count, {failed + gaps + missed + discovery_skips}),
   summary = {sql_literal(text)},
   updated_at = now()
 where id = 'discord';

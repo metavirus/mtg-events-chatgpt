@@ -423,6 +423,8 @@ function classifyHarness(row, harness) {
     latestRunResult: harness.latestRunResult,
     routeState: harness.routeState,
     messageWindow: harness.messageWindow,
+    historyGap: discordHistoryGap(row.last_seen_message_id, harness.messageWindow),
+    priorMessageId: row.last_seen_message_id || null,
     usefulFindingPresent: materialCandidates.length > 0,
     usefulCategories: categories,
     findingCandidates: harness.findingCandidates || [],
@@ -433,6 +435,14 @@ function classifyHarness(row, harness) {
     prohibitedSuccessfulResponses: harness.prohibitedSuccessfulResponses || [],
     logPath: harness.logPath
   };
+}
+
+// A full bounded sample newer than the previous cursor does not prove what
+// arrived in between. Preserve the older cursor and report the coverage gap.
+function discordHistoryGap(previousId, messageWindow) {
+  const { firstSeenMessageId, lastSeenMessageId, messageCount } = messageWindow || {};
+  if (messageCount < 5 || ![previousId, firstSeenMessageId, lastSeenMessageId].every((id) => /^\d+$/.test(id || ''))) return false;
+  return BigInt(previousId) < BigInt(firstSeenMessageId) && BigInt(lastSeenMessageId) >= BigInt(firstSeenMessageId);
 }
 
 function monitoringModeFor(result) {
@@ -542,7 +552,7 @@ function buildSurfaceCheckStatement(result) {
   ${sqlLiteral(mapping.materiality)},
   NULL,
   ${sqlLiteral(monitoringModeFor(result))},
-  ${sqlLiteral(result.messageWindow?.lastSeenMessageId || null)},
+  ${sqlLiteral(result.historyGap ? result.priorMessageId : (result.messageWindow?.lastSeenMessageId || null))},
   ${sqlLiteral(contentFingerprintFor(result))},
   0::smallint,
   NULL,
@@ -607,8 +617,8 @@ async function writeWatchlist(results) {
     return `(${[
       sqlLiteral(result.rowId),
       sqlLiteral(new Date().toISOString()),
-      sqlLiteral(result.messageWindow.lastSeenMessageId || null),
-      sqlLiteral(result.messageWindow.lastSeenMessageAt || null),
+      sqlLiteral(result.historyGap ? null : (result.messageWindow.lastSeenMessageId || null)),
+      sqlLiteral(result.historyGap ? null : (result.messageWindow.lastSeenMessageAt || null)),
       sqlLiteral(result.watchlistResult),
       sqlLiteral(note)
     ].join(', ')})`;
@@ -617,8 +627,8 @@ async function writeWatchlist(results) {
 update public.discord_channel_watchlist as w
 set
   last_checked_at = v.last_checked_at::timestamptz,
-  last_seen_message_id = v.last_seen_message_id,
-  last_seen_message_at = v.last_seen_message_at::timestamptz,
+  last_seen_message_id = coalesce(v.last_seen_message_id, w.last_seen_message_id),
+  last_seen_message_at = coalesce(v.last_seen_message_at::timestamptz, w.last_seen_message_at),
   latest_run_result = v.latest_run_result,
   notes = v.notes
 from (values
@@ -633,7 +643,7 @@ returning w.id, w.channel_name, w.latest_run_result, w.last_seen_message_id, w.l
   assertOk(result, 'watchlist update');
   const rows = JSON.parse(result.stdout).rows;
   return {
-    status: 'success',
+    status: rows.length === writable.length ? 'success' : rows.length ? 'partial_success' : 'failed',
     attempted: writable.length,
     succeeded: rows.length,
     failed: Math.max(0, writable.length - rows.length),
@@ -642,10 +652,11 @@ returning w.id, w.channel_name, w.latest_run_result, w.last_seen_message_id, w.l
 }
 
 function deriveOverallOutcome(runLog) {
+  if (runLog.planOnly !== true && runLog.selectedCount === 0) return 'failed';
   if (runLog.surfaceCheckWrite?.status === 'failed' || runLog.watchlistWrite?.status === 'failed') return 'failed';
   const blocked = (runLog.results || []).filter(result => result.outcome === 'blocked_repair').length;
   if (blocked && blocked === runLog.results.length) return 'failed';
-  if (blocked) return 'partial_success';
+  if (blocked || runLog.results?.some((result) => result.historyGap || result.discovery?.unverifiedRoutes)) return 'partial_success';
   if (runLog.surfaceCheckWrite?.status === 'partial_success' || runLog.watchlistWrite?.status === 'partial_success') {
     return 'partial_success';
   }
@@ -659,6 +670,8 @@ function publicRunSummary(runLog) {
     outcome: runLog.overallOutcome,
     selectedCount: runLog.selectedCount,
     completedRouteCount: runLog.results.length,
+    verifiedRouteCount: runLog.results.filter((row) => row.routeState === 'ui_native_read_verified').length,
+    historyGapCount: runLog.results.filter((row) => row.historyGap).length,
     surfaceWriteAttempted: runLog.surfaceCheckWrite?.attempted || 0,
     surfaceWriteSucceeded: runLog.surfaceCheckWrite?.succeeded || 0,
     surfaceWriteFailed: failedSurfaceWrites,
@@ -864,6 +877,7 @@ async function main() {
       threadsVisible: new Set(safeResults.flatMap((entry) => entry.discovery?.visibleThreads || [])).size,
       channelsRead: discoveries.filter((read) => read.kind === 'channel').length,
       threadsRead: discoveries.filter((read) => read.kind === 'thread').length,
+      unverifiedRoutes: safeResults.reduce((sum, entry) => sum + (entry.discovery?.unverifiedRoutes || 0), 0),
       messagesRead: discoveries.reduce((sum, read) => sum + read.messageCount, 0),
       materialCandidates: classifiedDiscoveries.reduce((sum, read) => sum + read.materialCandidates.length, 0)
     };
@@ -928,5 +942,6 @@ if (IS_MAIN) {
 export {
   buildSurfaceCheckStatement,
   deriveOverallOutcome,
+  discordHistoryGap,
   writeSurfaceChecks
 };
