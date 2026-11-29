@@ -225,6 +225,35 @@ async function main() {
       assertText(unratedMarkup, 'Not rated', 'unrated fit label');
       if (/3\.0|pod formation|open questions|cautions/i.test(unratedMarkup)) throw new Error('Unrated venue renders invented grade or evidence');
       pass('Confirmed ongoing Commander stays visible, interest ranks first, ended events collapse, and missing fit evidence stays neutral');
+    } else if (scenario === 'unknown-distance-ranking') {
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.stores.length > 0);
+      const scores = await page.evaluate(() => {
+        const place = {name:'Same fit', evaluation:{fitScore:4.1}, assessment:{}, researchStatus:'partial'};
+        const unknown = {...place, id:'test-unknown-dist', distanceMiles:null};
+        const nearby = {...place, id:'test-near-dist', distanceMiles:5};
+        const far = {...place, id:'test-far-dist', distanceMiles:28};
+        const here = {...place, id:'test-zero-dist', distanceMiles:0};
+        const sample = [unknown, nearby, far, here];
+        DATA.stores.push(...sample);
+        try {
+          return {
+            values: sample.map(p => ({
+              eventFit: fitScore({storeId:p.id, title:'Commander Night', format:'Commander'}),
+              placeFit: storeScore(p),
+              distance: numericDistance(p),
+            })),
+            nearest: [...sample].sort(compareKnownPlaceDistance).map(p => p.id),
+            label: distanceLabel(unknown)
+          };
+        } finally { DATA.stores.splice(-sample.length); }
+      });
+      const [unknown, nearby, far, here] = scores.values;
+      if (unknown.distance !== null || scores.label !== 'distance unknown') throw new Error('Unknown distance was presented as measured');
+      if (unknown.eventFit !== here.eventFit || unknown.placeFit !== here.placeFit) throw new Error('Missing distance still changes a fit score');
+      if (!(here.eventFit > nearby.eventFit && nearby.eventFit > far.eventFit && here.placeFit > nearby.placeFit && nearby.placeFit > far.placeFit)) throw new Error('Known distance stopped influencing fit');
+      if (scores.nearest.join(',') !== 'test-zero-dist,test-near-dist,test-far-dist,test-unknown-dist') throw new Error('Nearest sort confused unknown distance with nearby');
+      pass('Unknown distance incurs no penalty and still sorts after known distances when sorting by nearest');
     } else if (scenario === 'today-curation') {
       await page.clock.setFixedTime(new Date('2026-11-10T08:00:00-08:00'));
       await page.goto(target, {waitUntil:'domcontentloaded'});

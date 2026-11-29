@@ -2579,8 +2579,13 @@ function truncate(value = '', length = 150) { return value.length > length ? `${
 function freshnessDays(value) { return Math.max(0, Math.floor((startOfDay(new Date()) - parseDate(value)) / 86400000)); }
 function numericDistance(place) {
   const raw = place?.distanceMiles;
-  if (raw == null || raw === '') return null;
-  return Number.isFinite(Number(raw)) ? Number(raw) : null;
+  if (raw == null || (typeof raw === 'string' && !raw.trim())) return null;
+  const miles = Number(raw);
+  return Number.isFinite(miles) && miles >= 0 ? miles : null;
+}
+function knownDistancePenalty(place, cap) {
+  const miles = numericDistance(place);
+  return miles == null ? 0 : Math.min(miles, cap);
 }
 function distanceLabel(place, long = false) {
   const distance = numericDistance(place);
@@ -2803,7 +2808,7 @@ function fitScore(event) {
   score += (assessment.meetupAccessibility || 3) * 4;
   score += (assessment.scheduleReliability || 3) * 3;
   score += (assessment.homeGroupPotential || 3) * 3;
-  score -= Math.min(numericDistance(place) ?? 28, 35) * 0.8;
+  score -= knownDistancePenalty(place, 35) * 0.8;
   if (event.bracket === '3' || /bracket 3|casual|open play/i.test(`${event.bracket} ${event.title} ${event.details}`)) score += 9;
   if (event.bracket === '2') score += 5;
   if (isCompetitive(event)) score -= 30;
@@ -3537,11 +3542,11 @@ function notableEvents(limit = 12) {
 function rankedStores() {
   return [...DATA.stores]
     .filter((place) => !isPlaceHidden(place.id))
-    .sort((a, b) => Number(!!state.personal.favorites?.[`place:${b.id}`]) - Number(!!state.personal.favorites?.[`place:${a.id}`]) || storeScore(b) - storeScore(a) || a.distanceMiles - b.distanceMiles);
+    .sort((a, b) => Number(!!state.personal.favorites?.[`place:${b.id}`]) - Number(!!state.personal.favorites?.[`place:${a.id}`]) || storeScore(b) - storeScore(a) || compareKnownPlaceDistance(a, b));
 }
 
 function placesByBestFit() {
-  return [...DATA.stores].sort((a, b) => storeScore(b) - storeScore(a) || a.distanceMiles - b.distanceMiles);
+  return [...DATA.stores].sort((a, b) => storeScore(b) - storeScore(a) || compareKnownPlaceDistance(a, b));
 }
 
 function placesByName() {
@@ -3549,14 +3554,11 @@ function placesByName() {
 }
 
 function placesByDistance() {
-  return [...DATA.stores].sort((a, b) => {
-    const distanceA = numericDistance(a);
-    const distanceB = numericDistance(b);
-    if (distanceA == null && distanceB == null) return compareText(a?.name, b?.name);
-    if (distanceA == null) return 1;
-    if (distanceB == null) return -1;
-    return distanceA - distanceB || compareText(a?.name, b?.name);
-  });
+  return [...DATA.stores].sort(compareKnownPlaceDistance);
+}
+
+function compareKnownPlaceDistance(a, b) {
+  return (numericDistance(a) ?? Infinity) - (numericDistance(b) ?? Infinity) || compareText(a?.name, b?.name);
 }
 
 function sortPlacesByMode(mode) {
@@ -3577,7 +3579,7 @@ function defaultSelectedPlaceId() {
 }
 
 function storeScore(place) {
-  return fitScoreFor(place) * 20 - Math.min(numericDistance(place) ?? 28, 40) + (place.researchStatus === 'partial' ? 8 : 0) + placePersonalAffinity(place);
+  return fitScoreFor(place) * 20 - knownDistancePenalty(place, 40) + (place.researchStatus === 'partial' ? 8 : 0) + placePersonalAffinity(place);
 }
 
 function isPlaceHidden(placeId) {
