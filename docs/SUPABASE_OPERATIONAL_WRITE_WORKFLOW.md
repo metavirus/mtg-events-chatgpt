@@ -379,6 +379,20 @@ source artifact merely because the page shell says "Magic" or "events." A
 social item becomes a canonical Event only when the adapter can emit concrete
 event facts: venue, title/format lane, date, time, and source URL/artifact.
 
+### Routine Instagram and Facebook coverage
+
+The daily survey picks never-checked profiles first, then the oldest due ones.
+Its default budget is five Instagram and three Facebook profiles per pass.
+A clean read schedules the next weekly check; an unreadable route or incomplete
+promotion is reported and retried on a daily cadence. Saved sign-in failures
+are reported as degraded coverage, not successful empty checks.
+
+The runner considers distinct evidenced posts within the bounded profile slice.
+Event post URLs are stored separately from the profile being monitored.
+Relative dates need the post's own timestamp; the scan date is not evidence.
+Promotion is successful only after a canonical event binding is confirmed.
+The integrity audit runs after the social and WPN promotion lanes.
+
 ## Daily Discord cloud surveyor lane
 
 Discord runs separately through `.github/workflows/daily-discord-survey.yml`.

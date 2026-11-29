@@ -31,8 +31,16 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from supabase_typed_rpc import psql_rows_or_raise, resolve_database_url, run_psql, sql_literal
+
+PACIFIC = ZoneInfo("America/Los_Angeles")
+READABLE_SOCIAL_STATUSES = {"candidate_posts_visible", "candidate_media_visible"}
+
+
+def survey_day() -> date:
+    return datetime.now(PACIFIC).date()
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -263,11 +271,13 @@ def query_sources(
   )
 """
     sql = f"""
+with per_venue as (
 select distinct on (v.id)
   v.id as venue_id,
   v.name as venue_name,
   s.id as source_id,
   s.url,
+  greatest(ess.checked_at, s.last_checked::timestamptz) as last_checked_at,
   (
     select count(distinct linked.entity_id)
     from public.entity_sources linked
@@ -283,9 +293,14 @@ left join public.entity_surface_selection_state ess
   and ess.surface_type = '{platform}'
 where lower(coalesce(s.url,'')) like '%instagram%'
   and coalesce(s.url,'') <> ''
+  and s.id not like 'src-social-post-%'
   {eligibility_filter}
   {id_filter}
-order by v.id, coalesce(s.last_checked, '1900-01-01'::timestamptz) asc, s.id
+order by v.id, s.last_checked asc nulls first, s.id
+)
+select venue_id, venue_name, source_id, url, venue_count
+from per_venue
+order by last_checked_at asc nulls first, venue_id
 limit {int(limit)};
 """
     if platform == "facebook":
@@ -341,13 +356,13 @@ def probe_source(source: SocialSource, *, platform: str, max_links: int, max_scr
 
 def candidate_text(candidate: dict[str, Any]) -> str:
     return " ".join(
-        str(candidate.get(key) or "") for key in ("alt", "nearbyText", "text", "link")
+        str(candidate.get(key) or "") for key in ("alt", "nearbyText", "text")
     ).lower()
 
 
 def candidate_text_raw(candidate: dict[str, Any]) -> str:
     return " ".join(
-        str(candidate.get(key) or "") for key in ("alt", "nearbyText", "text", "link")
+        str(candidate.get(key) or "") for key in ("alt", "nearbyText", "text")
     ).strip()
 
 
@@ -357,6 +372,8 @@ def parse_time_value(text: str) -> str | None:
         return None
     hour = int(match.group(1))
     minute = int(match.group(2) or "0")
+    if not 1 <= hour <= 12 or not 0 <= minute <= 59:
+        return None
     meridiem = match.group(3).lower()
     if meridiem == "pm" and hour != 12:
         hour += 12
@@ -455,22 +472,8 @@ def structured_hours_change(text: str, *, today: date | None = None) -> dict[str
 
 
 def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
-    today = today or date.today()
+    today = today or survey_day()
     lowered = text.lower()
-    if re.search(r"\btomorrow\b", lowered):
-        return (today + timedelta(days=1)).isoformat()
-    if re.search(r"\btoday|tonight\b", lowered):
-        return today.isoformat()
-
-    weekday_match = re.search(
-        r"\b(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b",
-        lowered,
-    )
-    if weekday_match:
-        target_weekday = WEEKDAYS[weekday_match.group(1)]
-        days_ahead = (target_weekday - today.weekday()) % 7
-        return (today + timedelta(days=days_ahead)).isoformat()
-
     for match in MONTH_DAY_RE.finditer(text):
         month = MONTHS[match.group(1).lower().rstrip(".")]
         day = int(match.group(2))
@@ -479,10 +482,7 @@ def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
             candidate = date(year, month, day)
         except ValueError:
             continue
-        if candidate < today - timedelta(days=2) and not match.group(3):
-            candidate = date(today.year + 1, month, day)
-        if candidate >= today - timedelta(days=2):
-            return candidate.isoformat()
+        return candidate.isoformat()
 
     for match in SLASH_DATE_RE.finditer(text):
         month = int(match.group(1))
@@ -495,10 +495,17 @@ def resolve_social_date(text: str, *, today: date | None = None) -> str | None:
             candidate = date(year, month, day)
         except ValueError:
             continue
-        if candidate < today - timedelta(days=2) and not year_text:
-            candidate = date(today.year + 1, month, day)
-        if candidate >= today - timedelta(days=2):
-            return candidate.isoformat()
+        return candidate.isoformat()
+    if re.search(r"\btomorrow\b", lowered):
+        return (today + timedelta(days=1)).isoformat()
+    if re.search(r"\b(?:today|tonight)\b", lowered):
+        return today.isoformat()
+    weekday_match = re.search(
+        r"\b(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b",
+        lowered,
+    )
+    if weekday_match:
+        return (today + timedelta(days=(WEEKDAYS[weekday_match.group(1)] - today.weekday()) % 7)).isoformat()
     return None
 
 
@@ -531,41 +538,68 @@ def event_format_from_text(text_lc: str) -> tuple[str, str, str]:
     return "MTG", "MTG", "Magic event"
 
 
+def post_url(platform: str, candidate: dict) -> str | None:
+    parsed = urlparse(str(candidate.get("link") or ""))
+    host = (parsed.hostname or "").lower()
+    domain = "instagram.com" if platform == "instagram" else "facebook.com"
+    pattern = r"^/(?:[^/]+/)?(?:p|reel|stories)/[^/]+" if platform == "instagram" else r"/(?:posts|events|photos|videos|reel)/[^/]+"
+    if parsed.scheme != "https" or not (host == domain or host.endswith("." + domain)) or not re.search(pattern, parsed.path):
+        return None
+    return parsed._replace(query="", fragment="", path=parsed.path.rstrip("/") + "/").geturl()
+
+
 def structured_social_event(source: SocialSource, *, platform: str, probe: dict[str, Any], artifact_index: int | None) -> dict[str, str] | None:
-    if artifact_index is None:
+    if artifact_index is None or source.venue_count != 1 or probe.get("surfaceStatus") not in READABLE_SOCIAL_STATUSES:
         return None
     media = probe.get("visibleSlice", {}).get("mediaCandidates") or []
     if artifact_index < 0 or artifact_index >= len(media):
         return None
-    raw = candidate_text_raw(media[artifact_index])
+    candidate = media[artifact_index]
+    raw = candidate_text_raw(candidate)
     text_lc = raw.lower()
-    if not any(term in text_lc for term in STRONG_EVENT_TERMS):
+    if not any(term in text_lc for term in STRONG_EVENT_TERMS) or any(term in text_lc for term in URGENT_OPERATIONAL_TERMS):
         return None
-    occurrence_date = resolve_social_date(raw)
+    posted = None
+    try:
+        timestamp = datetime.fromisoformat(str(candidate.get("publishedAt") or "").replace("Z", "+00:00"))
+        if timestamp.tzinfo is not None:
+            posted = timestamp.astimezone(PACIFIC).date()
+    except ValueError:
+        pass
+    if not (MONTH_DAY_RE.search(raw) or SLASH_DATE_RE.search(raw)) and (posted is None or posted > survey_day()):
+        return None
+    occurrence_date = resolve_social_date(raw, today=posted or survey_day())
     start_time = parse_time_value(raw)
-    if not occurrence_date or not start_time:
+    if not occurrence_date or not start_time or occurrence_date < survey_day().isoformat():
         return None
     title, fmt, event_type = event_format_from_text(text_lc)
     if title == "MTG" and not any(term in text_lc for term in ("magic", "mtg")):
         return None
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
-    source_url = media[artifact_index].get("link") or source.url
+    source_url = post_url(platform, candidate)
+    if not source_url:
+        return None
+    digest = hashlib.sha256(source_url.encode("utf-8")).hexdigest()[:12]
+    time_range = TIME_RANGE_RE.search(raw)
+    end_time = parse_time_value(time_range["close"]) if time_range and parse_time_value(time_range["open"]) == start_time else None
+    summary = f"{source.venue_name} {platform.title()} lists {title} on {occurrence_date} at {start_time[:5]}."
+    content_key = hashlib.sha256(f"{title}:{start_time}:{end_time}".encode("utf-8")).hexdigest()[:10]
     return {
-        "idempotency_key": f"social-{platform}-{source.venue_id}-{occurrence_date}-{start_time[:5]}-{digest}",
+        "idempotency_key": f"social-{platform}-{source.venue_id}-{occurrence_date}-{digest}-{content_key}",
         "venue_id": source.venue_id,
-        "occurrence_id": f"social-{platform}-{source.source_id}-{occurrence_date}-{start_time[:5]}-{digest}",
+        "occurrence_id": f"social-{platform}-{source.source_id}-{occurrence_date}-{digest}",
         "occurrence_date": occurrence_date,
         "start_time": start_time,
-        "source_id": source.source_id,
-        "source_label": f"{source.venue_name} {platform.title()}",
+        "end_time": end_time or "",
+        "source_id": f"src-social-post-{platform}-{digest}",
+        "source_label": f"{source.venue_name} {platform.title()} event post",
         "source_url": source_url,
         "source_type": platform,
         "title": title,
         "format": fmt,
         "event_type": event_type,
-        "summary": f"{source.venue_name} {platform.title()} post lists {title} on {occurrence_date} at {start_time[:5]}.",
-        "details": raw[:900],
-        "attention_summary": f"{source.venue_name} {platform.title()} lists {title} on {occurrence_date} at {start_time[:5]}.",
+        "summary": summary,
+        "details": summary,
+        "attention_summary": summary,
     }
 
 
@@ -606,11 +640,9 @@ def stable_probe_fingerprint(platform: str, source: SocialSource, probe: dict[st
     return digest[:24]
 
 
-def choose_artifact_candidate(probe: dict[str, Any]) -> tuple[int | None, str]:
+def ranked_artifact_candidates(probe: dict[str, Any]) -> list[tuple[int, str]]:
     candidates = probe.get("visibleSlice", {}).get("mediaCandidates") or []
-    best_index: int | None = None
-    best_score = 0
-    best_reason = "no media candidate"
+    ranked = []
     for index, candidate in enumerate(candidates):
         text = candidate_text(candidate)
         if any(term in text for term in NON_MTG_GAME_TERMS) and not any(
@@ -641,16 +673,17 @@ def choose_artifact_candidate(probe: dict[str, Any]) -> tuple[int | None, str]:
             + (8 if promo_candidate else 0)
             + (10 if has_specific_date else 0)
         )
-        if score > best_score:
-            best_index = index
-            best_score = score
-            best_reason = (
+        if score > 0:
+            reason = (
                 f"mtg_terms={mtg_score}, eventish_terms={event_score}, "
                 f"strong_event_terms={strong_event_score}, operational_terms={operational_score}"
             )
-    if best_score <= 0:
-        return None, best_reason
-    return best_index, best_reason
+            ranked.append((score, index, reason))
+    return [(index, reason) for _, index, reason in sorted(ranked, key=lambda item: -item[0])]
+
+
+def choose_artifact_candidate(probe: dict[str, Any]) -> tuple[int | None, str]:
+    return next(iter(ranked_artifact_candidates(probe)), (None, "no media candidate"))
 
 
 def compact_probe_text(probe: dict[str, Any], artifact_index: int | None) -> str:
@@ -799,6 +832,8 @@ def run_social_event_promotion(
     ]
     if source_artifact_id:
         command.extend(["--source-artifact-id", source_artifact_id])
+    if event.get("end_time"):
+        command.extend(["--end-time", event["end_time"]])
     if live:
         command.extend(["--live", "--execute"])
     result = run_command(command, timeout=180)
@@ -808,6 +843,24 @@ def run_social_event_promotion(
         print(result.stderr.strip(), file=sys.stderr)
     if result.returncode != 0:
         return result.returncode, "failed"
+    if live and not re.search(r"^[ \t]*occurrence_id:[ \t]*(?!None\b|null\b)\S+[ \t]*$", result.stdout, re.MULTILINE):
+        # The promotion statement's outer SELECT can still have the earlier
+        # snapshot. Verify the exact binding in a separate read, not a rerun.
+        database_url = resolve_database_url(None)
+        if not database_url:
+            return 1, "binding_read_unavailable"
+        sql = f"""
+select occurrence_id from public.event_source_bindings
+where source_family = {sql_literal(event['source_type'])}
+  and upstream_event_id = {sql_literal(event['occurrence_id'])}
+  and occurrence_id is not null
+limit 1;
+"""
+        try:
+            if not psql_rows_or_raise(run_psql(sql, database_url)):
+                return 1, "no_canonical_occurrence"
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            return 1, "binding_read_failed"
     return 0, "promoted" if live else "dry_run"
 
 
@@ -906,19 +959,18 @@ def summarize_probe(probe: dict[str, Any], artifact_reason: str, *, platform: st
     surface_status = probe.get("surfaceStatus") or "unknown"
     matched_mtg = classification.get("matchedMtgTerms") or []
     matched_ops = classification.get("matchedOperationalTerms") or []
-    readable_statuses = {"candidate_posts_visible", "candidate_media_visible"}
-    if surface_status not in readable_statuses:
+    if surface_status not in READABLE_SOCIAL_STATUSES:
         return "route_found_content_not_inspected", "Profile route did not expose a clean bounded post slice.", False, "low"
     has_artifact = not artifact_reason.startswith("no ")
     platform_label = platform.title()
-    if matched_mtg and matched_ops and has_artifact:
+    if has_artifact and matched_ops:
         return (
             "inspected_current",
             f"Readable {platform_label} profile with MTG and operational/event-adjacent terms; artifact candidate {artifact_reason}.",
             True,
             "medium",
         )
-    if matched_mtg and has_artifact:
+    if has_artifact:
         return (
             "inspected_current",
             f"Readable {platform_label} profile with MTG-relevant terms; artifact candidate {artifact_reason}.",
@@ -946,12 +998,13 @@ def run_surface_record(
     fingerprint: str,
     live: bool,
     reopen_trigger: str | None,
+    monitoring_mode: str = "weekly",
 ) -> int:
     command = [
         blessed_python(),
         str(SURFACE_SCRIPT),
         "--idempotency-key",
-        f"social-survey-{platform}-{source.venue_id}-{fingerprint}",
+        f"social-survey-{platform}-{source.venue_id}-{survey_day()}-{fingerprint}",
         "--entity-type",
         "venue",
         "--entity-id",
@@ -967,7 +1020,7 @@ def run_surface_record(
         "--materiality",
         materiality,
         "--monitoring-mode",
-        "weekly",
+        monitoring_mode,
         "--content-fingerprint",
         fingerprint,
     ]
@@ -1061,6 +1114,58 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def process_candidates(
+    source: SocialSource, *, platform: str, probe: dict, probe_path: Path,
+    live: bool, database_url: str, materiality: str,
+) -> tuple[list[dict], int]:
+    if probe.get("surfaceStatus") not in READABLE_SOCIAL_STATUSES:
+        return [], 0
+    results = []
+    failures = 0
+    seen_posts: set[str] = set()
+    media = (probe.get("visibleSlice") or {}).get("mediaCandidates") or []
+    for index, _ in ranked_artifact_candidates(probe):
+        candidate = media[index]
+        url = post_url(platform, candidate)
+        if not url or url in seen_posts:
+            continue
+        fingerprint = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+        event = structured_social_event(source, platform=platform, probe=probe, artifact_index=index)
+        signal = signal_from_probe(
+            source, platform=platform, probe=probe, artifact_index=index,
+            fingerprint=fingerprint, materiality=materiality,
+        )
+        if not event and not signal:
+            continue
+        seen_posts.add(url)
+        if signal:
+            signal["evidence_url"] = url
+        artifact_code, artifact_id = run_artifact_ingest(
+            source, platform=platform, probe_path=probe_path, index=index,
+            summary=f"{source.venue_name} {platform.title()} post retained as evidence.",
+            materiality=materiality, fingerprint=fingerprint, live=live,
+        )
+        failures += bool(artifact_code)
+        event_status = "skipped"
+        signal_status = "skipped"
+        if event and not artifact_code:
+            event_code, event_status = run_social_event_promotion(event, live=live, source_artifact_id=artifact_id)
+            failures += bool(event_code)
+        if signal and not artifact_code:
+            signal_code, signal_status = run_signal_record(database_url, source, signal, live=live)
+            failures += bool(signal_code)
+            if not signal_code and signal.get("auto_promote"):
+                promotion_code, signal_status = run_hours_signal_promotion(database_url, signal["id"], live=live)
+                failures += bool(promotion_code)
+        results.append({
+            "artifact_index": index,
+            "artifact_ingest": "failed" if artifact_code else "ok",
+            "event_promotion": event_status,
+            "signal": signal_status,
+        })
+    return results, failures
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     started = time.perf_counter()
@@ -1105,27 +1210,38 @@ def main(argv: list[str] | None = None) -> int:
             max_links=args.max_links,
             max_scrolls=args.max_scrolls,
         )
-        fingerprint = str(int(time.time()))
         if error or not probe_path or not probe:
-            summary = f"{args.platform.title()} probe failed or was blocked: {error or 'unknown failure'}"
-            code = run_surface_record(
+            run_surface_record(
                 source,
                 platform=args.platform,
                 disposition="route_found_content_not_inspected",
-                summary=summary[:900],
+                summary=f"{args.platform.title()} probe failed or was blocked; retry on the next daily pass.",
                 useful=False,
                 materiality="low",
-                fingerprint=fingerprint,
+                fingerprint="probe-failed",
                 live=args.live,
                 reopen_trigger=args.reopen_trigger,
+                monitoring_mode="daily",
             )
-            failures += 1 if code else 0
+            failures += 1
             results.append({"venue": source.venue_name, "status": "probe_failed", "error": error})
             continue
 
-        artifact_index, artifact_reason = choose_artifact_candidate(probe)
+        _, artifact_reason = choose_artifact_candidate(probe)
         disposition, summary, useful, materiality = summarize_probe(probe, artifact_reason, platform=args.platform)
         fingerprint = stable_probe_fingerprint(args.platform, source, probe)
+        reads_failed = disposition == "route_found_content_not_inspected"
+        post_results, post_failures = process_candidates(
+            source, platform=args.platform, probe=probe, probe_path=probe_path,
+            live=args.live, database_url=database_url, materiality=materiality,
+        )
+        failures += post_failures + bool(reads_failed)
+        retry = reads_failed or bool(post_failures)
+        if post_failures:
+            disposition = "route_found_content_not_inspected"
+            summary = f"{args.platform.title()} posts were read, but at least one finding did not finish processing; retry on the next daily pass."
+            useful = False
+            fingerprint = f"{fingerprint}-processing-incomplete"
         surface_code = run_surface_record(
             source,
             platform=args.platform,
@@ -1136,63 +1252,9 @@ def main(argv: list[str] | None = None) -> int:
             fingerprint=fingerprint,
             live=args.live,
             reopen_trigger=args.reopen_trigger,
+            monitoring_mode="daily" if retry else "weekly",
         )
         failures += 1 if surface_code else 0
-
-        artifact_code = None
-        source_artifact_id = None
-        if surface_code == 0 and artifact_index is not None and useful:
-            artifact_code, source_artifact_id = run_artifact_ingest(
-                source,
-                platform=args.platform,
-                probe_path=probe_path,
-                index=artifact_index,
-                summary=f"{source.venue_name} {args.platform.title()} artifact retained from bounded survey: {summary}",
-                materiality=materiality,
-                fingerprint=fingerprint,
-                live=args.live,
-            )
-            failures += 1 if artifact_code else 0
-
-        event_status = "skipped"
-        social_event = structured_social_event(
-            source,
-            platform=args.platform,
-            probe=probe,
-            artifact_index=artifact_index,
-        )
-        if surface_code == 0 and social_event is not None:
-            event_code, event_status = run_social_event_promotion(
-                social_event,
-                live=args.live,
-                source_artifact_id=source_artifact_id,
-            )
-            failures += 1 if event_code else 0
-
-        signal_status = "skipped"
-        signal = signal_from_probe(
-            source,
-            platform=args.platform,
-            probe=probe,
-            artifact_index=artifact_index,
-            fingerprint=fingerprint,
-            materiality=materiality,
-        )
-        if surface_code == 0 and signal is not None:
-            signal_code, signal_status = run_signal_record(
-                database_url,
-                source,
-                signal,
-                live=args.live,
-            )
-            failures += 1 if signal_code else 0
-            if signal_code == 0 and signal.get("auto_promote"):
-                promotion_code, signal_status = run_hours_signal_promotion(
-                    database_url,
-                    signal["id"],
-                    live=args.live,
-                )
-                failures += 1 if promotion_code else 0
 
         classification = probe.get("classification") or {}
         results.append(
@@ -1204,10 +1266,8 @@ def main(argv: list[str] | None = None) -> int:
                 "materiality": materiality,
                 "matched_mtg_terms": classification.get("matchedMtgTerms") or [],
                 "matched_operational_terms": classification.get("matchedOperationalTerms") or [],
-                "artifact_index": artifact_index,
-                "artifact_ingest": "skipped" if artifact_code is None else ("ok" if artifact_code == 0 else "failed"),
-                "event_promotion": event_status,
-                "signal": signal_status,
+                "posts": post_results,
+                "coverage_record": "failed" if surface_code else "retry" if retry else "ok",
             }
         )
 

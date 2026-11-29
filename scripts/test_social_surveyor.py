@@ -4,13 +4,19 @@
 from __future__ import annotations
 
 import unittest
+import subprocess
 from datetime import date
+from pathlib import Path
+from unittest.mock import patch
 
 from social_surveyor import (
     SocialSource,
     choose_artifact_candidate,
     parse_artifact_id,
+    process_candidates,
+    query_sources,
     resolve_social_date,
+    run_social_event_promotion,
     signal_from_probe,
     structured_hours_change,
     structured_social_event,
@@ -173,16 +179,13 @@ class SocialSurveyorTests(unittest.TestCase):
                 "alt": "Magic: The Gathering prerelease this Friday at 7 PM",
                 "nearbyText": "Entry $35. Players receive a prerelease kit.",
                 "link": "https://www.instagram.com/p/prerelease/",
+                "publishedAt": "2026-11-24T18:00:00Z",
             }],
         )
         artifact_index, _ = choose_artifact_candidate(prerelease)
         self.assertEqual(artifact_index, 0)
-        event = structured_social_event(
-            SOURCE,
-            platform="instagram",
-            probe=prerelease,
-            artifact_index=artifact_index,
-        )
+        with patch("social_surveyor.survey_day", return_value=date(2026, 11, 24)):
+            event = structured_social_event(SOURCE, platform="instagram", probe=prerelease, artifact_index=artifact_index)
         self.assertIsNotNone(event)
         self.assertEqual(event["title"], "Prerelease")
         self.assertEqual(event["start_time"], "19:00:00")
@@ -193,6 +196,64 @@ class SocialSurveyorTests(unittest.TestCase):
             resolve_social_date("Prerelease Friday at 7 PM", today=date(2026, 8, 11)),
             "2026-08-14",
         )
+
+    def test_explicit_date_beats_weekday_and_is_not_rolled_forward(self) -> None:
+        today = date(2026, 11, 28)
+        self.assertEqual(resolve_social_date("Friday, November 20 at 7 PM", today=today), "2026-11-20")
+        self.assertEqual(resolve_social_date("Commander tonight, Nov 29, 7 PM", today=today), "2026-11-29")
+
+    def test_relative_event_uses_post_day_not_scan_day(self) -> None:
+        announcement = {"alt": "Commander night today at 5 PM-10 PM", "link": "https://www.instagram.com/p/commander/"}
+        with patch("social_surveyor.survey_day", return_value=date(2026, 11, 28)):
+            for posted in (None, "2026-11-28T02:00:00Z"):
+                p = probe(media=[announcement | {"publishedAt": posted}])
+                self.assertIsNone(structured_social_event(SOURCE, platform="instagram", probe=p, artifact_index=0))
+            p = probe(media=[announcement | {"publishedAt": "2026-11-28T18:00:00Z"}])
+            event = structured_social_event(SOURCE, platform="instagram", probe=p, artifact_index=0)
+            self.assertEqual(event["occurrence_date"], "2026-11-28")
+            self.assertEqual(event["start_time"], "17:00:00")
+            self.assertEqual(event["end_time"], "22:00:00")
+            self.assertNotEqual(event["source_id"], SOURCE.source_id)
+
+    def test_live_promotion_requires_a_canonical_binding(self) -> None:
+        with patch("social_surveyor.survey_day", return_value=date(2026, 11, 28)):
+            p = probe(media=[{"alt": "Magic Commander night Nov 28 at 5 PM", "link": "https://www.instagram.com/p/commander/"}])
+            event = structured_social_event(SOURCE, platform="instagram", probe=p, artifact_index=0)
+        reply = subprocess.CompletedProcess([], 0, stdout="occurrence_id: None\n", stderr="")
+        with (
+            patch("social_surveyor.run_command", return_value=reply),
+            patch("social_surveyor.resolve_database_url", return_value="unused"),
+            patch("social_surveyor.run_psql"),
+            patch("social_surveyor.psql_rows_or_raise", side_effect=[[], [{"occurrence_id": "verified-event"}]]),
+        ):
+            self.assertEqual(run_social_event_promotion(event, live=True), (1, "no_canonical_occurrence"))
+            self.assertEqual(run_social_event_promotion(event, live=True), (0, "promoted"))
+
+    def test_distinct_posts_reach_promotion_and_failure_is_counted(self) -> None:
+        posts = probe(media=[
+            {"alt": "Magic Commander night Nov 28 at 5 PM", "link": "https://www.instagram.com/p/commander/"},
+            {"alt": "Magic Commander night Nov 28 at 5 PM", "link": "https://www.instagram.com/p/commander/?tracking=yes"},
+            {"alt": "Magic prerelease Nov 29 at 7 PM", "link": "https://www.instagram.com/p/prerelease/"},
+        ])
+        with (
+            patch("social_surveyor.survey_day", return_value=date(2026, 11, 28)),
+            patch("social_surveyor.run_artifact_ingest", return_value=(0, None)) as ingest,
+            patch("social_surveyor.run_social_event_promotion", side_effect=[(0, "promoted"), (1, "failed")]) as promote,
+        ):
+            results, failures = process_candidates(
+                SOURCE, platform="instagram", probe=posts, probe_path=Path("unused"), live=False,
+                database_url="unused", materiality="medium",
+            )
+        self.assertEqual(ingest.call_count, 2)
+        self.assertEqual(promote.call_count, 2)
+        self.assertEqual(len(results), 2)
+        self.assertEqual(failures, 1)
+
+    def test_source_budget_is_applied_after_freshness_sort(self) -> None:
+        with patch("social_surveyor.run_psql", return_value=None) as sql, patch("social_surveyor.psql_rows_or_raise", return_value=[]):
+            query_sources("unused", platform="instagram", limit=5, include_ids=[], include_suppressed=False)
+        self.assertIn("order by last_checked_at asc nulls first, venue_id\nlimit 5", sql.call_args.args[0])
+        self.assertIn("ess.next_eligible_check_at <= now()", sql.call_args.args[0])
 
     def test_vague_magic_event_copy_stays_quiet(self) -> None:
         vague = probe(
