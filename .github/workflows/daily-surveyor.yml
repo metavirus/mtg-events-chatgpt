@@ -91,8 +91,10 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Check social survey selection and promotion
-        run: python scripts/test_social_surveyor.py
+      - name: Check survey selection, promotion and failure reporting
+        run: |
+          python scripts/test_social_surveyor.py
+          python scripts/test_daily_surveyor.py
 
       - name: Install PostgreSQL client
         run: |
@@ -113,11 +115,15 @@ jobs:
           npx playwright install chromium
 
       - name: Run daily surveyor
+        id: surveyor_run
         shell: bash
         env:
           SOCIAL_LIMIT: ${{ inputs.social_limit }}
         run: |
           args=()
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            args+=(--strict-catalog)
+          fi
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.promote }}" = "true" ]; then
             args+=(--promote)
           fi
@@ -136,5 +142,6 @@ jobs:
           python scripts/daily_surveyor.py "${args[@]}"
 
       - name: Refresh app daily-agent status
+        if: ${{ !cancelled() && (steps.surveyor_run.outcome == 'success' || steps.surveyor_run.outcome == 'failure') }}
         shell: bash
         run: python scripts/refresh_daily_agent_status.py --ran-agent surveyor
