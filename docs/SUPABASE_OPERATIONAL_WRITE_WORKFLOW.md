@@ -424,6 +424,16 @@ daily-agent status. If the session expires, refresh the dedicated session and
 test one mapped channel with `write_watchlist=false`. Do not loosen the
 navigation or Discord mutation guard.
 
+After proving a mapped channel, the routine also inventories visible
+same-server text channels and active thread links, including links revealed
+by hovering over the current channel. It skips mapped and paused routes,
+samples up to two new text channels per server and one thread per mapped
+route, and uses up to three read windows per route. Discovery never joins or
+enrolls a route or writes its messages to Supabase. Read counts are separate
+from mapped coverage; zero visible threads does not prove the server has none.
+For a Windows dry run, `DISCORD_SURVEY_DIAGNOSTIC_TERM` optionally counts same-day
+mentions before and after classification without printing message text.
+
 November 18 scheduled proof `44406280437` verified 26/26 channel reads, 26
 watchlist updates, and nine surface summaries with no write failures. It
 started about 7 hours 40 minutes after the cron time. To verify a run, check

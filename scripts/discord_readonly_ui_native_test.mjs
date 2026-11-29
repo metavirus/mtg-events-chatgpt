@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { isDiscordLoginUrl, shouldSaveDiscordSession } from './discord_session_safety.mjs';
+import { chooseDiscordDiscoveryRoutes, countDiscordDiagnosticMatches } from './lib/discord_route_discovery.mjs';
 
 import {
   assertDiscordReadOnlyState,
@@ -26,6 +27,8 @@ const channelName = process.argv[6] || '';
 const maxVisibleMessages = Number.parseInt(process.argv[7] || '5', 10);
 const passMode = process.argv[8] || 'routine_survey';
 const maxReadWindows = Number.parseInt(process.argv[9] || '1', 10);
+const discovery = JSON.parse(process.argv[10] || 'null');
+const diagnosticTerm = (process.env.DISCORD_SURVEY_DIAGNOSTIC_TERM || '').trim();
 const targetRoute = targetUrl?.match(/^https:\/\/discord(app)?\.com\/channels\/(\d+)\/(\d+)$/i);
 if (!targetRoute) throw new Error('Pass one exact mapped Discord channel URL');
 if (!['shell', 'content', 'events'].includes(mode)) throw new Error('Mode must be shell, content, or events');
@@ -351,7 +354,7 @@ async function verifyStage(page, stageName, options = {}) {
       .trim();
     const title = normalizeLabel(safety.title || '');
     const expectedServer = normalizeLabel(serverName);
-    const expectedChannel = normalizeLabel(channelName);
+    const expectedChannel = normalizeLabel(options.channelLabel || channelName);
     if (!expectedServer || !title.includes(expectedServer)) {
       throw new Error(`expected server label not proven in shell title: ${serverName}`);
     }
@@ -672,15 +675,31 @@ async function markAndInspectNavigation(page) {
         return isVisible(anchor) && new RegExp(`^/channels/${guildId}/\\d+$`).test(href);
       })
       .slice(0, 50)
-      .map((anchor) => ({
-        href: anchor.getAttribute('href'),
-        label: (
+      .map((anchor) => {
+        const label = (
           anchor.getAttribute('aria-label') ||
           anchor.getAttribute('title') ||
           anchor.textContent ||
           ''
-        ).replace(/\s+/g, ' ').trim()
-      }));
+        ).replace(/\s+/g, ' ').trim();
+        const row = anchor.closest('[role="treeitem"], li') || anchor;
+        const marker = [
+          anchor.getAttribute('data-list-item-id'), row.getAttribute('data-list-item-id'),
+          anchor.getAttribute('class'), row.getAttribute('class')
+        ].filter(Boolean).join(' ');
+        const thread = Boolean(anchor.closest('[class*="activeThreads" i], [aria-label="Active Threads" i]')) ||
+          /(?:^|[,(:]\s*)(?:active\s+)?thread(?:$|[),])/i.test(anchor.getAttribute('aria-label') || '') ||
+          /(?:^|[\s_-])(?:thread|threadLink|threadContainer)(?:[\s_-]|$)/i.test(marker);
+        const notText = /\b(?:voice|stage|forum|media) channel\b/i.test(label);
+        return {
+          href: anchor.getAttribute('href'),
+          label: label.replace(/^#\s*/, '').replace(/(?:\s+|[,(:]\s*)text channel\b.*$/i, '')
+            .replace(/\s*[,(:]\s*(?:active\s+)?thread(?:$|[),].*$)/i, '').trim(),
+          kind: thread ? 'thread' : !notText && (/\btext channel\b/i.test(label) || /^#/.test(label)) ? 'channel' : null,
+          active: Boolean(row.querySelector('[class*="unread" i], [class*="mention" i]')) ||
+            /\b(?:unread|mention|active thread)\b/i.test(label)
+        };
+      });
     const folderControls = [...document.querySelectorAll('button, [role="button"], [role="treeitem"][aria-expanded]')].filter((element) => {
       if (!outsideMessages(element)) return false;
       const label = `${element.getAttribute('aria-label') || ''} ${element.getAttribute('title') || ''}`.trim();
@@ -749,7 +768,7 @@ async function markAndInspectNavigation(page) {
   }, { ...expectedRoute, serverName });
 }
 
-async function controlledNavigationClick(page, target, expectedHref = null) {
+async function controlledNavigationClick(page, target, expectedHref = null, requireSafePoint = false) {
   const selector = `[data-discord-readonly-nav-target="${target}"]`;
   const locator = page.locator(selector);
   if (await locator.count() !== 1) throw new Error(`${target} navigation target is not uniquely proven`);
@@ -786,6 +805,7 @@ async function controlledNavigationClick(page, target, expectedHref = null) {
       }
       return undefined;
     });
+    if (requireSafePoint && !position) throw new Error('no proven non-interactive channel link click point');
   }
   try {
     await locator.click({ position, timeout: 8000 });
@@ -908,7 +928,7 @@ async function scrollMessageViewportBack(page) {
   });
 }
 
-async function classifyBoundedWindows(page) {
+async function classifyBoundedWindows(page, channelLabel) {
   const windows = [];
   const messagesByKey = new Map();
 
@@ -933,7 +953,7 @@ async function classifyBoundedWindows(page) {
     if (!movement.moved) break;
     result.readOnlyHistoryTraversalUsed = true;
     await page.waitForTimeout(900);
-    await verifyStage(page, `bounded_history_window_${index + 2}`, { expectExactRoute: true, waitMs: 50 });
+    await verifyStage(page, `bounded_history_window_${index + 2}`, { expectExactRoute: true, channelLabel, waitMs: 50 });
   }
 
   const messages = [...messagesByKey.values()].sort((a, b) =>
@@ -960,6 +980,7 @@ async function classifyBoundedWindows(page) {
   const timestamps = messages.map((message) => message.timestamp).filter(Boolean);
   return {
     windows,
+    observedDiagnosticMatches: countDiscordDiagnosticMatches(messages, diagnosticTerm),
     messageCount: messages.length,
     firstSeenMessageId: messages[0]?.messageId || null,
     lastSeenMessageId: messages.at(-1)?.messageId || null,
@@ -969,6 +990,85 @@ async function classifyBoundedWindows(page) {
     usefulCategories: categories,
     findingCandidates
   };
+}
+
+async function sampleVisibleDiscovery(page) {
+  const known = new Set(discovery.knownPaths);
+  const seen = new Set(discovery.seenPaths);
+  const original = expectedRoute.channelId;
+  async function inspectCurrentChannel() {
+    const before = await markAndInspectNavigation(page);
+    if (before.visibleChannelAnchorCount !== 1) return before;
+    // Discord exposes active threads on sidebar hover. Never use the
+    // adjacent create/invite controls or click "Join Thread".
+    const anchor = page.locator('[data-discord-readonly-nav-target="channel"]');
+    try {
+      await anchor.hover({ timeout: 1500 });
+    } catch (error) {
+      if (error.name !== 'TimeoutError') throw error;
+      return before;
+    }
+    await page.waitForTimeout(420);
+    await verifyStage(page, 'discovery_sidebar_hover_verified', { waitMs: 0 });
+    return markAndInspectNavigation(page);
+  }
+  const inventory = await inspectCurrentChannel();
+  const visible = chooseDiscordDiscoveryRoutes(inventory.visibleGuildChannels, {
+    guildId: expectedRoute.guildId, known, seen: new Set(), channelLimit: 50, threadLimit: 50
+  });
+  const selection = chooseDiscordDiscoveryRoutes(inventory.visibleGuildChannels, {
+    guildId: expectedRoute.guildId, known, seen,
+    channelLimit: discovery.channelLimit, threadLimit: 1
+  });
+  result.discovery = {
+    visibleRouteCount: inventory.visibleGuildChannels.length,
+    visibleChannels: visible.channels.map((row) => row.href),
+    visibleThreads: visible.threads.map((row) => row.href),
+    reads: []
+  };
+  const budget = [...selection.threads, ...selection.channels];
+  try {
+    for (const route of budget) {
+      const current = await markAndInspectNavigation(page);
+      if (!chooseDiscordDiscoveryRoutes(current.visibleGuildChannels, {
+        guildId: expectedRoute.guildId, known, seen, channelLimit: 50, threadLimit: 50
+      })[route.kind === 'thread' ? 'threads' : 'channels'].some((item) => item.href === route.href)) continue;
+      await verifyStage(page, 'discovery_before_navigation', { waitMs: 0 });
+      expectedRoute.channelId = route.href.split('/').at(-1);
+      const proof = await markAndInspectNavigation(page);
+      if (proof.visibleChannelAnchorCount !== 1) {
+        expectedRoute.channelId = new URL(page.url()).pathname.split('/').at(-1);
+        continue;
+      }
+      requestStage = 'channel_selection';
+      await controlledNavigationClick(page, 'channel', route.href, true);
+      requestStage = 'message_rendering';
+      await verifyStage(page, 'discovery_destination_verified', {
+        expectExactRoute: true, channelLabel: route.label, waitMs: 2200
+      });
+      const observed = await classifyBoundedWindows(page, route.label);
+      await verifyStage(page, 'discovery_read_verified', {
+        expectExactRoute: true, channelLabel: route.label, waitMs: 50
+      });
+      result.discovery.reads.push({
+        href: route.href, kind: route.kind, messageCount: observed.messageCount,
+        findingCandidates: observed.findingCandidates,
+        observedDiagnosticMatches: observed.observedDiagnosticMatches
+      });
+      seen.add(route.href);
+      // One more explicit thread may appear when a new channel is opened.
+      if (route.kind === 'channel' && !budget.some((item) => item.kind === 'thread')) {
+        const next = await inspectCurrentChannel();
+        const threads = chooseDiscordDiscoveryRoutes(next.visibleGuildChannels, {
+          guildId: expectedRoute.guildId, known, seen, channelLimit: 0, threadLimit: 50
+        }).threads;
+        result.discovery.visibleThreads.push(...threads.map((item) => item.href));
+        budget.push(...threads.slice(0, 1));
+      }
+    }
+  } finally {
+    expectedRoute.channelId = original;
+  }
 }
 
 let page = null;
@@ -1098,11 +1198,13 @@ try {
     result.usefulFindingPresent = windowResult.usefulFindingPresent;
     result.usefulCategories = windowResult.usefulCategories;
     result.findingCandidates = windowResult.findingCandidates;
+    result.observedDiagnosticMatches = windowResult.observedDiagnosticMatches;
     result.status = 'content_read_succeeded_safely';
     result.routeState = 'ui_native_read_verified';
     result.latestRunResult = networkBlocks.some((entry) => classifyDiscordBlockedRequest(entry).classification === 'blocked_expected_client_setting')
       ? 'read_verified_with_blocked_client_state'
       : (windowResult.usefulFindingPresent ? 'useful_finding' : 'quiet');
+    if (discovery) await sampleVisibleDiscovery(page);
   } else {
     result.status = 'shell_reached_safely';
     result.routeState = 'ui_native_shell_only';
@@ -1158,7 +1260,7 @@ try {
     status: entry.status,
     observedAt: entry.observedAt
   }));
-  result.storageStateSave = shouldSaveDiscordSession(result, page?.url())
+  result.storageStateSave = process.env.DISCORD_READONLY_NO_SESSION_SAVE !== '1' && shouldSaveDiscordSession(result, page?.url())
     ? await saveStorageState(context).catch((error) => ({
     storageStatePath,
     error: error.message || String(error)

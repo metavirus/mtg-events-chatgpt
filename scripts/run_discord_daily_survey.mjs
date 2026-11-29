@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { classifyDiscordFindings, conciseDiscordFinding } from './lib/discord_finding_classifier.mjs';
+import { countDiscordDiagnosticMatches } from './lib/discord_route_discovery.mjs';
 
 const ROOT = process.cwd();
 const LOG_DIR = path.join(ROOT, 'work', 'discord-daily-survey', 'logs');
@@ -104,7 +105,7 @@ function parseArgs(argv) {
     surface: null,
     excludeSurfaces: [],
     maxVisibleMessages: 5,
-    maxReadWindows: 1,
+    maxReadWindows: 3,
     maxRouteRetries: 1
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -216,7 +217,6 @@ left join lateral (
   order by c.id
   limit 1
 ) fallback_community on true
-where w.monitoring_status = 'active'
 order by
   case w.priority when 'high' then 1 when 'medium' then 2 else 3 end,
   case w.cadence when 'daily' then 1 when 'weekly' then 2 when 'occasional' then 3 else 4 end,
@@ -297,6 +297,7 @@ function parseHarnessJson(stdout) {
 
 function runHarnessAttempt(row, args) {
   const env = { ...process.env };
+  if (args.dryRun) env.DISCORD_READONLY_NO_SESSION_SAVE = '1';
   if (!env.CODEX_NODE_MODULES) {
     env.CODEX_NODE_MODULES = 'C:\\Users\\kavig\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules';
   }
@@ -309,7 +310,8 @@ function runHarnessAttempt(row, args) {
     row.channel_name,
     String(args.maxVisibleMessages),
     'routine_survey',
-    String(args.maxReadWindows)
+    String(args.maxReadWindows),
+    JSON.stringify(args.discovery || null)
   ], {
     env,
     timeout: HARNESS_TIMEOUT_MS
@@ -425,6 +427,8 @@ function classifyHarness(row, harness) {
     usefulCategories: categories,
     findingCandidates: harness.findingCandidates || [],
     materialFindingCandidates: materialCandidates,
+    observedDiagnosticMatches: harness.observedDiagnosticMatches || 0,
+    discovery: harness.discovery || null,
     externalDiscordStateChanged: harness.externalDiscordStateChanged,
     prohibitedSuccessfulResponses: harness.prohibitedSuccessfulResponses || [],
     logPath: harness.logPath
@@ -662,6 +666,7 @@ function publicRunSummary(runLog) {
     watchlistWriteSucceeded: runLog.watchlistWrite?.succeeded || 0,
     watchlistWriteFailed: failedWatchlistWrites,
     failedWriteCount: failedSurfaceWrites + failedWatchlistWrites,
+    discovery: runLog.discoverySummary,
     finishedAt: runLog.finishedAt
   };
 }
@@ -716,6 +721,10 @@ async function releaseRunLock(handle) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  const diagnosticTerm = (process.env.DISCORD_SURVEY_DIAGNOSTIC_TERM || '').trim();
+  if (diagnosticTerm && (!args.dryRun || diagnosticTerm.length > 80)) {
+    throw new Error('A diagnostic match term is limited to 80 characters and dry-run mode');
+  }
   await fs.mkdir(LOG_DIR, { recursive: true });
   const lockHandle = await acquireRunLock(!args.planOnly);
 
@@ -818,9 +827,56 @@ async function main() {
     }
 
     if (!args.planOnly) {
+      const channelReadsByGuild = new Map();
+      const seenPaths = new Set();
       for (const row of selected) {
-        runLog.results.push(runHarness(row, args));
+        const guildId = row.channel_url.match(EXACT_CHANNEL_URL)[1];
+        const prefix = `/channels/${guildId}/`;
+        const knownPaths = [...rowsByUrl.keys()].flatMap((url) => {
+          const match = url.match(EXACT_CHANNEL_URL);
+          return match?.[1] === guildId ? [prefix + match[2]] : [];
+        });
+        const result = runHarness(row, {
+          ...args,
+          discovery: {
+            knownPaths,
+            seenPaths: [...seenPaths].filter((href) => href.startsWith(prefix)),
+            channelLimit: Math.max(0, 2 - (channelReadsByGuild.get(guildId) || 0))
+          }
+        });
+        runLog.results.push(result);
+        if (result.discovery) {
+          for (const read of result.discovery.reads) {
+            seenPaths.add(read.href);
+            if (read.kind === 'channel') channelReadsByGuild.set(guildId, (channelReadsByGuild.get(guildId) || 0) + 1);
+          }
+        }
       }
+    }
+
+    const safeResults = runLog.results.filter((entry) => entry.routeState === 'ui_native_read_verified' &&
+      entry.externalDiscordStateChanged === false && !entry.prohibitedSuccessfulResponses?.length);
+    const discoveries = safeResults.flatMap((entry) => entry.discovery?.reads || []);
+    const classifiedDiscoveries = discoveries.map((read) => classifyDiscordFindings(read));
+    runLog.discoverySummary = {
+      inventories: safeResults.filter((entry) => entry.discovery).length,
+      channelsVisible: new Set(safeResults.flatMap((entry) => entry.discovery?.visibleChannels || [])).size,
+      threadsVisible: new Set(safeResults.flatMap((entry) => entry.discovery?.visibleThreads || [])).size,
+      channelsRead: discoveries.filter((read) => read.kind === 'channel').length,
+      threadsRead: discoveries.filter((read) => read.kind === 'thread').length,
+      messagesRead: discoveries.reduce((sum, read) => sum + read.messageCount, 0),
+      materialCandidates: classifiedDiscoveries.reduce((sum, read) => sum + read.materialCandidates.length, 0)
+    };
+    if (diagnosticTerm) {
+      const count = (candidates) => countDiscordDiagnosticMatches(candidates, diagnosticTerm);
+      runLog.discoverySummary.diagnostic = {
+        mappedObservedMatches: safeResults.reduce((sum, entry) => sum + entry.observedDiagnosticMatches, 0),
+        discoveredObservedMatches: discoveries.reduce((sum, read) => sum + read.observedDiagnosticMatches, 0),
+        mappedCandidateMatches: count(safeResults.flatMap((entry) => entry.findingCandidates)),
+        mappedClassifiedMatches: count(safeResults.flatMap((entry) => entry.materialFindingCandidates)),
+        discoveredCandidateMatches: count(discoveries.flatMap((entry) => entry.findingCandidates)),
+        discoveredClassifiedMatches: count(classifiedDiscoveries.flatMap((entry) => entry.materialCandidates))
+      };
     }
 
     if (args.writeWatchlist && !args.dryRun && !args.planOnly) {
