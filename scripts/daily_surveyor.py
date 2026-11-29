@@ -31,6 +31,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 BLESSED_PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
 MAX_STEP_LOG_CHARS = 12000
+DEFAULT_SOCIAL_LIMITS = {"instagram": 5, "facebook": 3}
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from supabase_typed_rpc import psql_rows_or_raise, run_psql, sql_literal  # noqa: E402
@@ -229,7 +230,7 @@ def main() -> int:
         default=[],
         help="Also run a bounded social surface survey for this platform.",
     )
-    parser.add_argument("--social-limit", type=int, default=3)
+    parser.add_argument("--social-limit", type=int, help="Override the per-platform daily probe budget.")
     parser.add_argument("--social-max-links", type=int, default=12)
     parser.add_argument("--social-max-scrolls", type=int, default=2)
     parser.add_argument(
@@ -343,48 +344,36 @@ def main() -> int:
             print(json.dumps(result_summary, indent=2, default=str))
             return code
 
-    if args.audit:
-        code, output, elapsed = run_step(
-            "event-integrity-audit",
-            [python, "scripts/audit_event_integrity.py", "--fail-on-critical"],
-        )
-        result_summary["audit"] = summarize_audit(output) | {"elapsedSeconds": round(elapsed, 1)}
-        if code != 0:
-            recorded = record_lane_failure(
-                lane="daily_surveyor.event_integrity_audit",
-                title="Daily surveyor integrity audit failed",
-                summary="The daily surveyor finished ingest work but the post-ingest integrity audit reported a critical failure.",
-                details={
-                    "step": "event-integrity-audit",
-                    "mode": result_summary["mode"],
-                    "exitCode": code,
-                    "outputTail": output[-4000:],
-                },
-                deduplication_key="automation-error:daily-surveyor:event-integrity-audit",
-                priority=90,
-            )
-            if args.fail_hard or not recorded:
-                result_summary["status"] = "failed"
-                print("\nDaily surveyor summary")
-                print(json.dumps(result_summary, indent=2, default=str))
-                return code
-
     if args.social_platform:
         social_summaries: dict[str, Any] = {}
         for platform in args.social_platform:
             if not social_auth_available(platform):
+                reason = f"Missing saved {platform.title()} sign-in."
                 social_summaries[platform] = {
-                    "status": "skipped",
-                    "reason": f"missing SOCIAL_{platform.upper()}_STORAGE_STATE_JSON or local storage-state.json",
+                    "status": "review",
+                    "reason": reason,
                 }
+                record_lane_failure(
+                    lane=f"daily_surveyor.social_{platform}",
+                    title=f"{platform.title()} survey was not run",
+                    summary=reason,
+                    details={"platform": platform, "reason": "missing_saved_auth"},
+                    deduplication_key=f"automation-error:daily-surveyor:social:{platform}",
+                )
+                if args.social_fail_hard or args.fail_hard:
+                    result_summary.update(social=social_summaries, status="failed")
+                    print("\nDaily surveyor summary")
+                    print(json.dumps(result_summary, indent=2, default=str))
+                    return 1
                 continue
+            social_limit = args.social_limit if args.social_limit is not None else DEFAULT_SOCIAL_LIMITS[platform]
             social_command = [
                 python,
                 "scripts/social_surveyor.py",
                 "--platform",
                 platform,
                 "--limit",
-                str(args.social_limit),
+                str(social_limit),
                 "--max-links",
                 str(args.social_max_links),
                 "--max-scrolls",
@@ -406,7 +395,7 @@ def main() -> int:
                     details={
                         "step": f"social-{platform}-survey",
                         "platform": platform,
-                        "limit": args.social_limit,
+                        "limit": social_limit,
                         "maxLinks": args.social_max_links,
                         "maxScrolls": args.social_max_scrolls,
                         "includeSuppressed": bool(args.social_include_suppressed),
@@ -422,7 +411,7 @@ def main() -> int:
                     print(json.dumps(result_summary, indent=2, default=str))
                     return code
             social_summaries[platform] = summary
-            if code != 0 and args.social_fail_hard:
+            if code != 0 and (args.social_fail_hard or args.fail_hard):
                 result_summary["social"] = social_summaries
                 result_summary["status"] = "failed"
                 print("\nDaily surveyor summary")
@@ -430,9 +419,37 @@ def main() -> int:
                 return code
         result_summary["social"] = social_summaries
 
+    if args.audit:
+        code, output, elapsed = run_step(
+            "event-integrity-audit",
+            [python, "scripts/audit_event_integrity.py", "--fail-on-critical"],
+        )
+        result_summary["audit"] = summarize_audit(output) | {"elapsedSeconds": round(elapsed, 1)}
+        if code != 0:
+            recorded = record_lane_failure(
+                lane="daily_surveyor.event_integrity_audit",
+                title="Daily surveyor integrity audit failed",
+                summary="The post-ingest integrity audit reported a critical failure.",
+                details={
+                    "step": "event-integrity-audit",
+                    "mode": result_summary["mode"],
+                    "exitCode": code,
+                    "outputTail": output[-4000:],
+                },
+                deduplication_key="automation-error:daily-surveyor:event-integrity-audit",
+                priority=90,
+            )
+            if args.fail_hard or not recorded:
+                result_summary["status"] = "failed"
+                print("\nDaily surveyor summary")
+                print(json.dumps(result_summary, indent=2, default=str))
+                return code
+
     if degraded_lanes:
         result_summary["status"] = "degraded"
         result_summary["degradedLanes"] = degraded_lanes
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning::Daily surveyor has incomplete lanes: {', '.join(degraded_lanes)}")
     else:
         result_summary["status"] = "ok"
     result_summary["elapsedSeconds"] = round(time.perf_counter() - overall_started, 1)

@@ -214,12 +214,18 @@ async function collectVisibleSlice(page, platform, maxLinks) {
       if (rect.right < 0 || rect.left > viewportWidth) continue;
       seenSources.add(source);
 
-      const link = image.closest('a')?.href || '';
-      const nearbyText = image.closest('article, main, section, div')?.textContent || '';
+      const postLink = image.closest('a');
+      const link = postLink?.href || '';
+      const article = image.closest('article');
+      const timestamps = article ? [...article.querySelectorAll('time[datetime]')].filter((time) =>
+        time.closest('a')?.href?.split(/[?#]/, 1)[0] === link.split(/[?#]/, 1)[0] && link
+      ) : [];
+      const nearbyText = (article || postLink)?.textContent || '';
       candidates.push({
         src: source,
         alt: image.alt || '',
         link,
+        publishedAt: timestamps.length === 1 ? timestamps[0].getAttribute('datetime') : null,
         width: Math.round(rect.width),
         height: Math.round(rect.height),
         x: Math.round(rect.x),
