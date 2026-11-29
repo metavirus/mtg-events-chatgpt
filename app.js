@@ -2866,8 +2866,10 @@ function renderFocusedToday() {
   for (const event of events) groups[todayAvailability(event, now).group].push(event);
   const section = (items, title, note, best = false) => items.length ? `<section class="today-focus-section${best ? ' today-best-options' : ''}"><div class="today-section-heading"><h2>${title}</h2><span>${note}</span></div><div class="today-focus-list">${items.map(event => todayQuickEvent(event, best)).join('')}</div></section>` : '';
   const currentOptions = [...groups.ongoing, ...groups.later, ...groups.dropin];
-  const ranked = rankedTodayLeads(currentOptions);
-  const saved = [...currentOptions, ...groups.unknown].filter(event => eventFavoriteTier(event) === 2);
+  const compareLeads = (a, b) => compareFocusedTodayLeads(a, b, now);
+  const ranked = rankedTodayLeads(currentOptions, { focusedToday: true, now });
+  const saved = [groups.ongoing, groups.later, groups.dropin, groups.unknown]
+    .flatMap(items => items.filter(event => eventFavoriteTier(event) === 2).sort(compareLeads));
   const savedIds = new Set(saved.map(todayLeadKey));
   const happening = ranked.filter(event => !savedIds.has(todayLeadKey(event)) && isGoodTodayNow(event, now));
   const priorityIds = new Set([...saved, ...happening].map(todayLeadKey));
@@ -2880,7 +2882,7 @@ function renderFocusedToday() {
     seenHosts.add(key); return true;
   }).slice(0, 3);
   const bestIds = new Set([...priorityIds, ...best.map(todayLeadKey)]);
-  const remainingOngoing = groups.ongoing.filter(event => !bestIds.has(todayLeadKey(event)));
+  const remainingOngoing = groups.ongoing.filter(event => !bestIds.has(todayLeadKey(event))).sort(compareLeads);
   const remaining = [...groups.later, ...groups.dropin].filter(event => !bestIds.has(todayLeadKey(event)));
   const curated = groupTodayOptions(remaining);
   const sorted = todayOptions.sort !== 'best';
@@ -2925,7 +2927,7 @@ function isGoodTodayNow(event, now) {
 }
 
 function groupTodayOptions(events) {
-  const ordered = [...events].sort((a, b) => eventFavoriteTier(b) - eventFavoriteTier(a) || Number(isCompetitive(a) || isHighPowerCommander(a)) - Number(isCompetitive(b) || isHighPowerCommander(b)) || (numericDistance(store(a.storeId)) ?? Infinity) - (numericDistance(store(b.storeId)) ?? Infinity) || compareText(eventStartTime(a), eventStartTime(b)));
+  const ordered = [...events].sort((a, b) => eventFavoriteTier(b) - eventFavoriteTier(a) || Number(isCompetitive(a) || isHighPowerCommander(a)) - Number(isCompetitive(b) || isHighPowerCommander(b)) || (numericDistance(store(a.storeId)) ?? Infinity) - (numericDistance(store(b.storeId)) ?? Infinity) || compareText(eventStartTime(a), eventStartTime(b)) || compareTodayStoreGrades(a, b));
   const result = {commander: [], other: [], far: []};
   for (const event of ordered) {
     const distance = numericDistance(store(event.storeId));
@@ -3197,7 +3199,31 @@ function renderAgenda(events, start) {
   container.innerHTML = html;
 }
 
-function rankedTodayLeads(events) {
+const TODAY_STORE_GRADES = ['F', 'D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'];
+
+function compareTodayStoreGrades(a, b) {
+  const gradeRank = event => {
+    const evaluation = store(event.storeId)?.evaluation;
+    const letter = String(evaluation?.fitGrade ?? '').trim().toUpperCase().replace(/[−–]/g, '-');
+    const rank = TODAY_STORE_GRADES.indexOf(letter);
+    if (rank !== -1) return rank;
+    // Match Places for saved numeric-only evaluations; never infer a grade from legacy subscores.
+    return Number.isFinite(evaluation?.fitScore) ? TODAY_STORE_GRADES.indexOf(fitGradeFor(evaluation.fitScore)) : -1;
+  };
+  return gradeRank(b) - gradeRank(a);
+}
+
+function compareFocusedTodayLeads(a, b, now) {
+  const options = { focusedToday: true, now };
+  return Number(isCommanderLike(b)) - Number(isCommanderLike(a)) ||
+    todayLeadScore(b, options) - todayLeadScore(a, options) ||
+    compareText(eventStartTime(a), eventStartTime(b)) || compareTodayStoreGrades(a, b);
+}
+
+function rankedTodayLeads(events, { focusedToday = false, now = new Date() } = {}) {
+  if (focusedToday) return [...events]
+    .filter(event => !isEventHidden(event) && !isCompetitive(event) && !isHighPowerCommander(event) && !hasExplicitNoProxy(event))
+    .sort((a, b) => Number(eventFavoriteTier(b) === 2) - Number(eventFavoriteTier(a) === 2) || compareFocusedTodayLeads(a, b, now));
   return [...events]
     .filter((event) => !isEventHidden(event) && !isCompetitive(event) && eventPlanningGroup(event) !== 'hidden')
     .sort((a, b) => Number(eventFavoriteTier(b) === 2) - Number(eventFavoriteTier(a) === 2) || Number(isCommanderLike(b)) - Number(isCommanderLike(a)) || todayLeadScore(b) - todayLeadScore(a) || a.occurrenceDate - b.occurrenceDate || compareText(eventStartTime(a), eventStartTime(b)));
@@ -3229,9 +3255,9 @@ function renderQuickSearch() {
   panel.classList.remove('hidden');
 }
 
-function todayLeadScore(event) {
+function todayLeadScore(event, { focusedToday = false, now = new Date() } = {}) {
   const place = store(event.storeId);
-  const daysAway = Math.max(0, Math.round((startOfDay(event.occurrenceDate) - startOfDay(new Date())) / 86400000));
+  const daysAway = Math.max(0, Math.round((startOfDay(event.occurrenceDate) - startOfDay(now)) / 86400000));
   const weekendBonus = isWeekend(event.occurrenceDate) ? 10 : 0;
   const reviewedBonus = place?.researchStatus === 'partial' ? 8 : 0;
   const confidenceBonus = event.confidence === 'high' ? 8 : event.confidence === 'medium' ? 3 : 0;
@@ -3241,12 +3267,13 @@ function todayLeadScore(event) {
   const draftBonus = /draft/i.test(`${event.title} ${event.format} ${event.eventType}`) ? 4 : 0;
   const discoveryPenalty = place?.researchStatus === 'wizards-discovery' ? 10 : 0;
   const nearbyBonus = place && numericDistance(place) != null && numericDistance(place) <= 10 ? 12 : 0;
-  const hours = daysAway === 0 ? todayHoursInfo(place) : null;
+  const hours = daysAway === 0 ? todayHoursInfo(place, now) : null;
   const start = eventStartTime(event);
   const startMinutes = /^\d{2}:\d{2}$/.test(start || '') ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) : null;
   const conflictPenalty = hours?.verified && startMinutes != null && !eventTimeIsEstimated(event) && !hours.intervals.some(slot => startMinutes >= slot.open && startMinutes < slot.close) ? 60 : 0;
-  const shortVisitPenalty = hours?.isOpen && todayAvailability(event).group === 'dropin' && hours.remainingMinutes < 120 ? 35 : 0;
-  return fitScore(event) + weekendBonus + reviewedBonus + confidenceBonus + specialBonus + commanderBonus + casualBonus + draftBonus + nearbyBonus + recommendationPersonalScore(event) - discoveryPenalty - conflictPenalty - shortVisitPenalty - Math.min(daysAway, 21);
+  const shortVisitPenalty = hours?.isOpen && todayAvailability(event, now).group === 'dropin' && hours.remainingMinutes < 120 ? 35 : 0;
+  const legacyVenueFit = focusedToday ? 0 : fitScore(event) + reviewedBonus - discoveryPenalty;
+  return legacyVenueFit + weekendBonus + confidenceBonus + specialBonus + commanderBonus + casualBonus + draftBonus + nearbyBonus + recommendationPersonalScore(event) - conflictPenalty - shortVisitPenalty - Math.min(daysAway, 21);
 }
 
 function recommendationPersonalScore(event) {

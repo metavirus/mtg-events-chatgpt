@@ -110,7 +110,7 @@ async function main() {
   try {
     const page = await browser.newPage({
       viewport: { width: 1400, height: 950 },
-      ...(scenario === 'today-ongoing-commander' ? { timezoneId: 'America/Los_Angeles' } : {}),
+      ...(['today-ongoing-commander', 'today-saved-store-grade'].includes(scenario) ? { timezoneId: 'America/Los_Angeles' } : {}),
       ...(offlineSmoke ? { serviceWorkers: 'block' } : {}),
     });
     if (offlineSmoke) {
@@ -161,6 +161,33 @@ async function main() {
         throw new Error('App shell reported a JavaScript error');
       }
       pass('local app shell and script loaded with outbound requests blocked');
+    } else if (scenario === 'today-saved-store-grade') {
+      await page.clock.setFixedTime(new Date('2026-11-28T17:35:00-08:00'));
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.events.length && DATA.stores.some(place => place.evaluation?.fitGrade));
+      await page.evaluate(() => {
+        const fixture = (id, grade, legacy, startTime = '19:00', confidence = 'high') => {
+          DATA.stores.push({id, name: id, researchStatus:'partial', distanceMiles:5,
+            assessment: Object.fromEntries(['communityContinuity','meetupAccessibility','scheduleReliability','homeGroupPotential'].map(key => [key, legacy])),
+            // Deliberately disagree with the saved letter to test letter precedence.
+            evaluation: grade ? {fitGrade:grade, fitScore:legacy, candidateStatus:'promoted'} : null});
+          return {id, storeId:id, status:'active', title:'Casual Commander', format:'Commander', confidence,
+            date:'2026-11-28', startTime, endTime:'22:00', occurrenceStatus:'confirmed'};
+        };
+        DATA.events = [fixture('grade-b', 'B', 5), fixture('grade-unrated', null, 5), fixture('grade-a', 'A-', 3),
+          fixture('grade-earlier', 'B-', 4, '18:00'), fixture('grade-low-confidence', 'A', 5, '18:00', 'low'),
+          fixture('grade-now', 'C+', 3, '17:00'), fixture('grade-saved', 'C+', 3, '20:00')];
+        state.personal.interested['grade-saved:2026-11-28'] = true;
+        navigate('today');
+        renderFocusedToday();
+      });
+      const sections = await page.locator('.today-focus-section').evaluateAll(items => items.slice(0,3).map(section => [
+        section.querySelector('h2').textContent,
+        [...section.querySelectorAll('.today-card-title')].map(button => button.dataset.eventId)
+      ]));
+      const expected = [['Saved today', ['grade-saved']], ['Happening now', ['grade-now']], ['Best later starts', ['grade-earlier','grade-a','grade-b']]];
+      if (JSON.stringify(sections) !== JSON.stringify(expected)) throw new Error(`Unexpected Today priority: ${JSON.stringify(sections)}`);
+      pass('Saved and in-progress choices lead; saved letter grades break ties without using legacy subscores');
     } else if (scenario === 'today-ongoing-commander') {
       const eventId = 'contra-coffee-tea-commander-night-2026-11-28';
       await page.clock.setFixedTime(new Date('2026-11-28T17:35:00-08:00'));
