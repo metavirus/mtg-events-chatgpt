@@ -362,6 +362,13 @@ Assess at minimum:
 All conclusions require a reason and confidence. Personal-fit analysis is not an
 official fact and must be labeled accordingly.
 
+These dimensions are prompts for interpreting evidence, not required disclosures.
+Missing information about pods, proxies, or brackets is neutral. Give credit
+for explicit help or firsthand experience and retain documented restrictions,
+poor experiences, and known travel tradeoffs. Do not use a missing distance as
+a travel penalty. An event-specific preference does not automatically transfer
+to its host or format.
+
 For MTG-focus, prefer relative interpretation rather than false precision:
 
 - **High MTG focus:** Magic is a primary identity driver or one of the main

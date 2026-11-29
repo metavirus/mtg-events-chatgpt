@@ -116,6 +116,8 @@ Do not present an internal ranking default as a finished grade or fill empty
 caution sections with routine unknowns. Explicit interest raises the priority of
 that event and supports trying the venue; it does not imply attendance or
 establish repeat-visit fit.
+Unknown distance stays unknown: it earns no proximity bonus, incurs no travel
+penalty, and is listed separately when a distance filter is active.
 
 If a pass cannot answer near-term playability at all, that is usually still
 `discovery`, not a comfortable candidate-grade result.
