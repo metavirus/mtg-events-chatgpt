@@ -80,6 +80,7 @@ jobs:
       - name: Validate Discord write lifecycle
         run: |
           node scripts/test_discord_surface_write_isolation.mjs
+          node --test scripts/test_discord_route_discovery.mjs
           python scripts/test_refresh_daily_agent_status.py
           python scripts/test_recurring_surface_monitoring.py
 
