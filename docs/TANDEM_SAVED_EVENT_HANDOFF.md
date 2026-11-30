@@ -27,6 +27,16 @@ not a reviewed packet. Use the existing coordination intake for leads and
 review, then publish from the reviewed packet only after the relevant
 canonical change is confirmed. This release has no automatic packet producer.
 
+For a changed bound event, the review entry point is
+`promote_event_ingest_run(...)` → `reconcile_existing_event_lifecycle(...)` →
+the Supabase `coordination_items` inbox for Codex (`details.inboxKind =
+event_lifecycle_review`). Start with `schedule_changed_review` or
+`upstream_status_review`; `wpn_disappeared_twice` is only an at-risk lead.
+Use the bound occurrence ID, original and observed schedule, and source from
+the review. Independently verify an explicit cancellation or signup change;
+do not infer either from a missing listing. Publish only once the canonical
+read agrees with the reviewed change where the app stores that field.
+
 ```powershell
 .\.venv\Scripts\python.exe scripts/publish_tandem_saved_event.py --reviewed-change work/verified-change.json
 .\.venv\Scripts\python.exe scripts/publish_tandem_saved_event.py --reviewed-change work/verified-change.json --publish
@@ -49,9 +59,11 @@ source permalinks, only the displayed link is converted to URI form; lookup
 and message ID still use the exact stored URL. Do not substitute or discard
 an occurrence ID that the transport cannot preserve.
 
-Unattended delivery also needs a producer that persists a verified change
-packet across retries, preserving the previous value before a canonical move
-overwrites it. Signup deadlines still require an explicit reviewed source
+No verified material-change outbox was found. For unattended delivery,
+persist one revisioned packet for the accepted lifecycle review or at
+`apply_safe_bound_event_schedule_move(...)` before it overwrites the previous
+schedule, then drain it through the same publisher. Do not poll or replay the
+mutable review queue as if it were an outbox. Signup deadlines require a reviewed source
 because they are not a canonical occurrence field. The current GitHub-hosted
 surveyors are not enrolled Windows publishers; do not copy a Windows SSH key
 into Actions. Use an enrolled worker or approved broker and prove one real
@@ -82,9 +94,10 @@ reviewed-change handoff end to end before enabling a schedule.
   `events-saved-event-synthetic-receipt-ascii-v2`, sender `events`, recipient
   `tandem`, contract `handoff.fyi.v1`. On November 30 the normal Windows
   publisher got an accepted response on the initial send at 08:26:06 PST and
-  the identical replay at 08:26:07 PST. A recipient-side exact ID lookup is
-  still needed to prove one stored message and one delivery. No real event
-  was published and unattended delivery was not enabled.
+  the identical replay at 08:26:07 PST. Tandem independently found exactly
+  one pending delivery for this ID, acknowledged it at
+  `2026-11-30T16:27:10.724681Z`, and confirmed it left the pending inbox.
+  No real event was published and unattended delivery was not enabled.
 - Normal Windows Supabase account: `supabase migration list --linked`
   connected. It reported 26 local migration versions absent from remote
   history, from `20260809160333` to `20260906211131`, and zero remote-only
