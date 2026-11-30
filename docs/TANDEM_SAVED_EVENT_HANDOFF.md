@@ -23,7 +23,9 @@ accepted change; never use the survey run time or a corroborating post to
 republish the same decision. Use a clean HTTPS permalink already linked to
 the occurrence. Confirm the original and revised time or signup deadline
 against the source before making the packet. A raw Discord/social signal is
-not a reviewed packet. This release has no automatic producer for packets.
+not a reviewed packet. Use the existing coordination intake for leads and
+review, then publish from the reviewed packet only after the relevant
+canonical change is confirmed. This release has no automatic packet producer.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/publish_tandem_saved_event.py --reviewed-change work/verified-change.json
@@ -41,16 +43,48 @@ Keep the original packet unchanged until delivery is resolved. Tandem's
 `/v1/send` deduplicates an identical replay by ID, and rejects conflicting
 reuse. If delivery is uncertain, reconcile the ID with Tandem or retry the
 same packet while the change is still relevant. A publisher response is not
-a recipient processing receipt or proof of a user notification.
+a recipient processing receipt or proof of a user notification. Fixed
+wording uses ASCII while Tandem investigates Unicode handling. For Unicode
+source permalinks, only the displayed link is converted to URI form; lookup
+and message ID still use the exact stored URL. Do not substitute or discard
+an occurrence ID that the transport cannot preserve.
+
+Unattended delivery also needs a producer that persists a verified change
+packet across retries, preserving the previous value before a canonical move
+overwrites it. Signup deadlines still require an explicit reviewed source
+because they are not a canonical occurrence field. The current GitHub-hosted
+surveyors are not enrolled Windows publishers; do not copy a Windows SSH key
+into Actions. Use an enrolled worker or approved broker and prove one real
+reviewed-change handoff end to end before enabling a schedule.
 
 ## Operational proof and release boundary
 
-- Synthetic no-alert smoke: `--synthetic-receipt --publish`. Fixed ID:
+- Original Unicode no-alert smoke. Historical ID:
   `events-saved-event-synthetic-receipt-v1`. On November 30 the enrolled
   Windows account could read the Events inbox; two identical sends returned
   HTTP 503, `Database operation failed`. No delivery or processing receipt
-  verified. Leave unattended delivery off until the route owner confirms a
-  receipt for this ID and the replay is verified.
+  verified; Tandem independently confirmed no pending receipt for this ID.
+  Tandem also confirmed the `events` → `tandem` publication route exists.
+  Leave unattended delivery off until the exact receipt, identical retry
+  deduplication, and the production workflow are verified.
+- One instrumented replay on November 30, 2026 began at
+  `08:19:08.058 PST` and finished at `08:19:08.689 PST`. The normal
+  Windows publisher used the enrolled SSH identity, the Tandem Unix socket,
+  and `POST /v1/send` with project `events` and default recipient `tandem`
+  (`handoff.fyi.v1`). Only curl timing/status diagnostics were added.
+  The unchanged JSON uploaded 213 bytes (SHA-256
+  `f531e426613abd22e384c1ff43833802dd74d0967995ffc5c108eec74ad02688`).
+  The server returned HTTP 503 in 0.034637 seconds:
+  `{"error": "Database operation failed"}` (curl exit 22).
+  Next: Tandem's service owner should correlate the server/database error
+  at `16:19:08 UTC` and look up the exact ID before any further send.
+- ASCII smoke: `--synthetic-receipt --publish`. New fixed ID:
+  `events-saved-event-synthetic-receipt-ascii-v2`, sender `events`, recipient
+  `tandem`, contract `handoff.fyi.v1`. On November 30 the normal Windows
+  publisher got an accepted response on the initial send at 08:26:06 PST and
+  the identical replay at 08:26:07 PST. A recipient-side exact ID lookup is
+  still needed to prove one stored message and one delivery. No real event
+  was published and unattended delivery was not enabled.
 - Normal Windows Supabase account: `supabase migration list --linked`
   connected. It reported 26 local migration versions absent from remote
   history, from `20260809160333` to `20260906211131`, and zero remote-only
@@ -59,3 +93,60 @@ a recipient processing receipt or proof of a user notification.
   before repairing history or applying pending SQL; do not blindly run
   `supabase db push`. The existing personal `planning_state` column is live.
   This feature needs no schema change.
+
+## Read-only migration reconciliation — 2026-11-30
+
+Compared Windows checkout `c4f9274` (production code `911d89d`) against
+the linked project's migration history and named live objects using the normal
+Windows CLI account. History still shows **26 local-only, zero remote-only**.
+The live checks used read-only transactions, short statement timeouts, exact
+object names/signatures, and projections or counts for named historical keys
+only. No survey, application RPC, migration replay, or remote write ran.
+
+“Matches” below means the stated definition or effect matched, not that the
+migration ran. Function body checks used exact hashes except the WPN repair
+body, which matched after formatting differences were ignored. “Unproven”
+means current rows do not establish historical execution or all side effects.
+
+| Version | Classification | Evidence and boundary |
+| --- | --- | --- |
+| `20260809160333` | Matches | Exact event-source dedupe body and matching enabled insert trigger. |
+| `20260809185221` | Matches | Exact artifact-aware official-event adapter body and service-only access; the former overload was not returned. |
+| `20260809221055` | Matches | Exact WPN attention body and service-only access. |
+| `20260812145922` | Definition matches; data unproven | Exact two move routine bodies and matching enabled trigger. Do not replay the historical move pass. |
+| `20260812200045` | Superseded | Intermediate series-creator text patch; the live creator matches the full replacement at `20260814172000`. |
+| `20260812200940` | Permissions conflict | Known-title routine body matches. Effective execute is still granted to `anon` and `authenticated` as well as `service_role`; the checked-in file revokes PUBLIC but does not revoke these direct grants. |
+| `20260812214025` | Matches | Exact targeted recurring reconciler body and service-only access. |
+| `20260812215500` | Superseded | Intermediate parallel-series text patch; live creator matches `20260814172000`. |
+| `20260812220500` | Superseded | Intermediate series-creator dedupe patch; live creator matches `20260814172000`. |
+| `20260812222000` | Matches | WPN repair body matches after stripping only line-edge whitespace and blank lines; ACL restricted to owner and service role. |
+| `20260813224818` | Definition matches; access review | Candidate view projection and filter match. Direct anonymous and signed-in SELECT are allowed on the owner-run view even though those roles cannot SELECT the private base table. Do not read its rows to prove exposure. |
+| `20260813232618` | Matches | Exact community-event adapter body and service-only access. |
+| `20260814172000` | Matches | Both full routine bodies match exactly; service-only access. |
+| `20260815211500` | Replay collision; ACL drift | Live object is already a table: `DROP VIEW IF EXISTS` against that name is the wrong object kind. Original columns/defaults, primary key, RLS and public read policy match, aside from the expected later column. Browser roles have broader table grants than SELECT; no browser write policy was present. |
+| `20260815215614` | Matches | Nullable `last_run_at timestamptz` and its comment match. |
+| `20260822163147` | Column present; data unproven | Nullable completion timestamp column present; a named stale channel is paused. Did not compare historical notes or every target profile. |
+| `20260822165414` | Data unproven; later state differs | The migration would activate the Hobby Overflow announcements route; its live state is paused, consistent with the later pause migration. No blanket completion replay. |
+| `20260822170924` | Keyed outcome matches | The two named channels are paused with paused cadence; historical result/notes unproven. |
+| `20260822221115` | Keyed outcome matches | All ten named routes are paused and have a completion timestamp; other field values and historical execution not established. |
+| `20260823234825` | Keyed outcome matches | Exact research change is rejected and exact coverage is not material; watchlist cursor/note effect unproven. |
+| `20260828011140` | Routine clauses match; data unproven | Exact signature has the three recurring/finite-retry guard markers. Did not verify or replay the historical broad backfill. |
+| `20260906161412` | Mixed: matches and superseded | Proposed-change column, allowed promotion target and boolean review routine match; the hours promoter has later closed-day and completeness logic. The exact Collectors Lounge signal is now promoted; its historical transition is unproven. |
+| `20260906172412` | Definition and keyed effects match | Exact text review overload; the named Next-Gen source and venue link exist, and the signal is promoted. The boolean overload is distinct and still live. Historical proposal wording/transition unproven. |
+| `20260906200542` | Patch present | Closed-day validation clause remains in the live promoter alongside later logic. |
+| `20260906204616` | Replay collision; data unproven | View projection, function body and enabled trigger match. Unguarded trigger creation would collide with that existing trigger. Did not replay or count the moving seven-day historical update. |
+| `20260906211131` | Patch present | Live promoter has the complete-week check, Pacific verification date and update from the computed status; closed-day support is retained. |
+
+No final intended schema object was found missing in the checked set. The
+intentional absence of the old adapter overload is not a repair candidate.
+
+**Next safe schema action:** Prepare a new, forward-only ACL migration
+against a disposable schema-only copy of the named live definitions.
+First verify that no supported browser consumer needs the known-title writer
+or discovery view. Assert that browser roles cannot execute/read those
+respectively, that the worker still can, and that the intended browser SELECT
+on daily status still works with least-privilege table grants. Preserve the
+live hours and series definitions, and rehearse without invoking research
+writes. Review that patch and its deployment separately before any production
+change. Keep the 26 historical IDs untouched until a separate history plan
+accounts for supersession, collisions, and unproven data operations.
