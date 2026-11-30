@@ -188,6 +188,39 @@ async function main() {
       const expected = [['Saved today', ['grade-saved']], ['Happening now', ['grade-now']], ['Best later starts', ['grade-earlier','grade-a','grade-b']]];
       if (JSON.stringify(sections) !== JSON.stringify(expected)) throw new Error(`Unexpected Today priority: ${JSON.stringify(sections)}`);
       pass('Saved and in-progress choices lead; saved letter grades break ties without using legacy subscores');
+      const interestProof = await page.evaluate(async () => {
+        const id = 'grade-a';
+        const key = `${id}:2026-11-28`;
+        DATA.events.find(event => event.id === id).canonicalOccurrence = true;
+        personalAuth.user = {id:'fixture-owner'};
+        let write;
+        let fail = true;
+        personalAuth.client = { from: table => ({upsert: async row => {
+          write = {table, row};
+          return {error: fail ? {message:'fixture failure'} : null};
+        }}) };
+        await toggleInterested(key);
+        const failedWriteDidNotSave = !state.personal.interested[key];
+        fail = false;
+        // Isolate the persistence check from the drawer's rendering and analytics.
+        const originalOpenEvent = openEvent;
+        openEvent = () => {};
+        try {
+          await toggleInterested(key);
+        } finally {
+          openEvent = originalOpenEvent;
+        }
+        const saved = !!state.personal.interested[key];
+        state.personal.interested = {};
+        DATA.events.find(event => event.id === id).date = '2026-11-29';
+        applyRemotePersonalState([write.row], []);
+        const restoredAfterMove = !!state.personal.interested[`${id}:2026-11-29`];
+        applyRemotePersonalState([{...write.row, planning_state:null}], []);
+        return failedWriteDidNotSave && saved && restoredAfterMove && !state.personal.interested[`${id}:2026-11-29`] &&
+          write.table === 'entity_preferences' && write.row.entity_type === 'event_occurrence' && write.row.entity_id === id;
+      });
+      if (!interestProof) throw new Error('Account-backed dated interest failed to save, survive a move, or clear');
+      pass('Signed-in dated interest uses the occurrence ID, survives a move, and reports failed writes');
     } else if (scenario === 'today-ongoing-commander') {
       const eventId = 'contra-coffee-tea-commander-night-2026-11-28';
       await page.clock.setFixedTime(new Date('2026-11-28T17:35:00-08:00'));

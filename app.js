@@ -850,6 +850,14 @@ function applyRemotePersonalState(preferences, notes, signalStates = []) {
     }
   }
   for (const row of preferences) {
+    if (row.entity_type === 'event_occurrence') {
+      const event = DATA.events.find(item => item.canonicalOccurrence && item.id === row.entity_id);
+      if (event) {
+        const key = `${event.id}:${event.date}`;
+        if (row.planning_state === 'interested') state.personal.interested[key] = true;
+        else delete state.personal.interested[key];
+      }
+    }
     const key = localPersonalKey(row.entity_type, row.entity_id);
     if (!key) continue;
     if (row.is_favorite) state.personal.favorites[key] = true;
@@ -1203,6 +1211,7 @@ function mapEventOccurrence(item, series, sourcesByOccurrence, sourcesBySeries) 
   return {
     id: item.id,
     seriesId: item.series_id,
+    canonicalOccurrence: true,
     storeId: series.venue_id || null,
     communityId: series.community_id || null,
     title: series.title,
@@ -5546,10 +5555,33 @@ function setSignalRead(signalId, read) {
   toast(read ? personalSaveToast('Signal marked read') : personalSaveToast('Signal restored'));
 }
 
-function toggleInterested(key) {
-  state.personal.interested[key] = !state.personal.interested[key];
-  savePersonal({ type: 'planning', entity: `event:${key.split(':')[0]}`, label: `${state.personal.interested[key] ? 'Marked interested in' : 'Removed interest from'} ${key.split(':')[0]}` });
+const interestWritesInFlight = new Set();
+
+async function toggleInterested(key) {
   const [eventId, date] = key.split(/:(?=\d{4}-\d{2}-\d{2}$)/);
+  const event = DATA.events.find(item => item.canonicalOccurrence && item.id === eventId && item.date === date);
+  const interested = !state.personal.interested[key];
+  if (event && personalAuth.user && personalAuth.client) {
+    if (interestWritesInFlight.has(key)) return;
+    interestWritesInFlight.add(key);
+    try {
+      const { error } = await personalAuth.client.from('entity_preferences').upsert({
+        user_id: personalAuth.user.id,
+        entity_type: 'event_occurrence',
+        entity_id: event.id,
+        planning_state: interested ? 'interested' : null,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id,entity_type,entity_id' });
+      if (error) throw error;
+    } catch {
+      toast('Could not save interest. Try again.');
+      return;
+    } finally {
+      interestWritesInFlight.delete(key);
+    }
+  }
+  state.personal.interested[key] = interested;
+  savePersonal({ type: 'planning', entity: `event:${key.split(':')[0]}`, label: `${state.personal.interested[key] ? 'Marked interested in' : 'Removed interest from'} ${key.split(':')[0]}` });
   openEvent(eventId, date);
   toast(state.personal.interested[key] ? 'Marked interested' : 'Interest removed');
 }
