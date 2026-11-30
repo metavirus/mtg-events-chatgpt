@@ -1,3 +1,4 @@
 requests>=2.32,<3
+idna>=3.7,<4
 truststore>=0.10,<1
 tzdata>=2026.1,<2027

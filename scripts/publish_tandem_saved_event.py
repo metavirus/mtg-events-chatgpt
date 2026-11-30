@@ -9,9 +9,11 @@ import os
 import subprocess
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
+
+import idna
 
 from supabase_typed_rpc import psql_rows_or_raise, resolve_database_url, run_psql, sql_literal
 
@@ -23,8 +25,8 @@ SEND = (
     "--data-binary @- http://localhost/v1/send"
 )
 SMOKE = {
-    "message_id": "events-saved-event-synthetic-receipt-v1",
-    "body": "[SYNTHETIC TEST — DO NOT ALERT] PodHop saved-event publisher transport proof. "
+    "message_id": "events-saved-event-synthetic-receipt-ascii-v2",
+    "body": "[SYNTHETIC TEST - DO NOT ALERT] PodHop saved-event publisher transport proof. "
     "No real event, plan, or requested action. Inbox receipt only.",
 }
 
@@ -34,6 +36,21 @@ def instant(value: str) -> datetime:
     if parsed.utcoffset() is None:
         raise ValueError("Timestamps must include their UTC offset")
     return parsed.astimezone(PACIFIC)
+
+
+def ascii_source_link(raw_url: str) -> str:
+    source = urlsplit(raw_url)
+    if source.scheme != "https" or not source.hostname or source.username is not None or source.password is not None or source.query or source.fragment:
+        raise ValueError("Use a clean HTTPS source permalink with no query or fragment")
+    host = source.netloc
+    if not host.isascii():
+        host = idna.encode(source.hostname, uts46=True).decode("ascii")
+        if source.port is not None:
+            host += f":{source.port}"
+    # Encode only the display link. The reviewed permalink remains the exact
+    # Supabase lookup value and is part of the stable message identity.
+    path = quote(source.path, safe="/%:@!$&'()*+,;=")
+    return urlunsplit((source.scheme, host, path, "", ""))
 
 
 def get_event(database_url: str, owner: str, event_id: str, source: str) -> dict:
@@ -80,9 +97,7 @@ def prepare(packet: dict, event: dict, now: datetime) -> dict | None:
         return None
     if event.get("evidence_state") not in {"single_source", "corroborated"}:
         return None
-    source = urlsplit(packet["source_url"])
-    if source.scheme != "https" or not source.hostname or source.username or source.password or source.query or source.fragment:
-        raise ValueError("Use a clean HTTPS source permalink with no query or fragment")
+    source_link = ascii_source_link(packet["source_url"])
     kind = packet["kind"]
     before, after = packet["before"], packet["after"]
     effective = instant(packet["verified_at"])
@@ -101,7 +116,7 @@ def prepare(packet: dict, event: dict, now: datetime) -> dict | None:
             return None
         if old.date() == new.date() and abs(new - old) < timedelta(minutes=30):
             return None
-        change = f"Moved: {old:%b %d %I:%M %p} → {new:%b %d %I:%M %p} Pacific"
+        change = f"Moved: {old:%b %d %I:%M %p} to {new:%b %d %I:%M %p} Pacific"
     elif kind == "signup_deadline":
         old, new = instant(before), instant(after)
         if event["occurrence_status"] != "confirmed" or not now.date() <= day or not now < new < old or new > now + timedelta(days=3) or new.date() > day:
@@ -116,11 +131,13 @@ def prepare(packet: dict, event: dict, now: datetime) -> dict | None:
     digest = hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
     return {
         "message_id": f"events-saved-change-{digest}",
-        "body": f"Saved event: {event['id']}\n{change}\nSource: {packet['source_url']}",
+        "body": f"Saved event: {event['id']}\n{change}\nSource: {source_link}",
     }
 
 
 def publish(envelope: dict) -> None:
+    if not envelope["body"].isascii():
+        raise ValueError("Tandem transport cannot yet publish this exact non-ASCII body; retain the reviewed packet")
     peer = os.environ.get("PODHOP_TANDEM_SSH_TARGET")
     if not peer or peer.startswith("-") or any(c.isspace() for c in peer):
         raise ValueError("Set PODHOP_TANDEM_SSH_TARGET to an enrolled SSH alias or user@host")
