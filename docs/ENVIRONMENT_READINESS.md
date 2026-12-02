@@ -68,10 +68,14 @@ the channels and cursors in the actual survey run, then trace any finding to
 the persisted Signal or Update. A user relay may be retained as an attributed
 lead. A successful job or a rehearsal of the relay does not establish capture.
 
-## Operational gate
+## Windows runner diagnostic
 
-Use this gate for operations on the Windows runner and for live capabilities outside the bounded Cloud procedures above.
-Run it from the repository root:
+Use the full diagnostic when checking the whole Windows runner. It can refresh
+a stale WPN cache and write to the database. For database setup or diagnosis
+alone, pass `-DatabaseOnly`. For browser work, use the relevant browser scenario.
+Documentation and public-source reading need neither command.
+
+From the repository root, the full diagnostic is
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/check_environment_readiness.ps1
@@ -237,47 +241,12 @@ For a narrower question, query `information_schema.columns`, `pg_proc`, and
 The connected Supabase table/schema tools are also authoritative when present,
 but the checked-in SQL command is the reproducible baseline.
 
-## Stop rule
+## When an operation fails
 
-Every substantive run begins with the readiness script using the documented
-permission path. A missing CLI login, wrong/missing project link, failed linked
-query, missing blessed runtime, missing timezone/crawler dependency, or missing
-WPN metadata after the bounded repair/retest cycle means:
-
-```text
-ENVIRONMENT NOT READY
-```
-
-Do not proceed into research, source inspection, proposals, or data changes
-while working around a genuine unresolved failure. Do fix agent-remediable
-platform faults before returning to the requested work.
-
-## Platform failure rule
-
-When a platform or environment failure is identified during any tranche, it
-becomes the active hard gate immediately. Repair it in place rather than merely
-recording or routing around it. The tranche switches to capability repair only
-until the environment is either:
-
-- `READY`, with the exact failed capability retested successfully; or
-- blocked on one exact external dependency, with evidence naming the machine,
-  network, security, account, or service component that must change.
-
-Do not let platform failures spill into repeated research retries, proposal
-or process expansion, schema or workflow redesign, or workaround-heavy ordinary
-operation. Recovery work may diagnose and fix the platform layer, but useful
-project work resumes only after the gate is green or the external blocker is
-crisply named.
-
-For a task-specific capability that the baseline script cannot exercise itself
-(for example, Codex browser control), use the executable recovery ledger rather
-than relying on conversational memory:
-
-```powershell
-.venv\Scripts\python.exe scripts\capability_readiness.py start --task "live UI verification" --capability browser --operation "read the target page DOM"
-.venv\Scripts\python.exe scripts\capability_readiness.py smoke --passed --evidence "returned title, URL, and target heading"
-.venv\Scripts\python.exe scripts\capability_readiness.py finish --outcome READY
-```
+Check the failing operation from its normal account. If a database write
+needs a working connection, fix that connection and repeat the narrow check
+before the write. Continue independent source reading and local edits. Keep
+the exact error when the remaining dependency requires help.
 
 ## Git checkpoint lane
 
@@ -293,10 +262,3 @@ approved outside-sandbox Git path from `docs/CHANGE_CONTROL.md` on the first
 attempt. A sandboxed Git metadata failure is a known execution boundary, not
 `ENVIRONMENT NOT READY`, and attempting that doomed lane first is a readiness
 process failure.
-
-On failure, the only allowed sequence is `smoke` (failed), `repair`, the exact
-`smoke` retest, then `finish`. The program rejects a third attempt. Repairs that
-change configuration or process state use `repair --requires-restart` and
-cannot finish ready until `restart --evidence "..."` records a new process or
-host lifecycle. Terminal outcomes are only `READY`, `REPAIRED_AND_READY`, and
-`EXTERNAL_BLOCKER`; the last requires an exact, non-speculative dependency.

@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipLiveSmoke
+    [switch]$SkipLiveSmoke,
+    [switch]$DatabaseOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -101,79 +102,81 @@ function Fail([string]$message) {
     $failed.Add($message)
 }
 
-if (-not (Test-Path $python)) {
-    Fail "Blessed runtime missing: .venv\Scripts\python.exe"
-} else {
-    try {
-        & $python -c "import requests, truststore, tzdata; from zoneinfo import ZoneInfo; assert str(ZoneInfo('America/Los_Angeles')) == 'America/Los_Angeles'"
-        if ($LASTEXITCODE -ne 0) { throw "runtime dependency check failed" }
-        Pass "Blessed runtime and crawler/timezone dependencies"
-    } catch {
-        Fail "Blessed runtime dependencies are incomplete"
+if (-not $DatabaseOnly) {
+    if (-not (Test-Path $python)) {
+        Fail "Blessed runtime missing: .venv\Scripts\python.exe"
+    } else {
+        try {
+            & $python -c "import requests, truststore, tzdata; from zoneinfo import ZoneInfo; assert str(ZoneInfo('America/Los_Angeles')) == 'America/Los_Angeles'"
+            if ($LASTEXITCODE -ne 0) { throw "runtime dependency check failed" }
+            Pass "Blessed runtime and crawler/timezone dependencies"
+        } catch {
+            Fail "Blessed runtime dependencies are incomplete"
+        }
+    }
+
+    $nodeCandidates = @(
+        (Join-Path $realUserProfile ".cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"),
+        "node"
+    )
+    $nodeForUi = $null
+    foreach ($candidate in $nodeCandidates) {
+        try {
+            if ($candidate -eq "node") {
+                $cmd = Get-Command node -ErrorAction Stop
+                $nodeForUi = $cmd.Source
+            } elseif (Test-Path $candidate) {
+                $nodeForUi = $candidate
+            }
+            if ($nodeForUi) { break }
+        } catch {
+            $nodeForUi = $null
+        }
+    }
+
+    if (-not $nodeForUi) {
+        Fail "Node runtime unavailable for browser/UI readiness smoke"
+    } elseif (-not (Test-Path $uiVerifier)) {
+        Fail "Browser/UI readiness verifier missing: scripts\verify_app_ui.mjs"
+    } else {
+        try {
+            $bundledNodeModules = Join-Path $realUserProfile ".cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules"
+            if ((Test-Path $bundledNodeModules) -and [string]::IsNullOrWhiteSpace($env:CODEX_NODE_MODULES)) {
+                $env:CODEX_NODE_MODULES = $bundledNodeModules
+            }
+            $realPlaywrightBrowsers = Join-Path $realUserProfile "AppData\Local\ms-playwright"
+            if ((Test-Path $realPlaywrightBrowsers) -and [string]::IsNullOrWhiteSpace($env:PLAYWRIGHT_BROWSERS_PATH)) {
+                $env:PLAYWRIGHT_BROWSERS_PATH = $realPlaywrightBrowsers
+            }
+            & $nodeForUi $uiVerifier --scenario browser-smoke
+            if ($LASTEXITCODE -ne 0) { throw "browser smoke failed" }
+            Pass "Browser/UI verification lane"
+        } catch {
+            Fail "Browser/UI verification lane unavailable; repair Playwright/Node before UI work"
+        }
+    }
+
+    if (-not (Test-Path $metadata)) {
+        Fail "WPN snapshot metadata missing: output\wizards\metadata.json"
+    } else {
+        try {
+            $wpn = Get-Content -Raw $metadata | ConvertFrom-Json
+            $retrieved = [DateTimeOffset]::Parse($wpn.retrievedAt)
+            $age = [DateTimeOffset]::UtcNow - $retrieved
+            if ([double]$wpn.radiusMiles -ne 25.0) {
+                Fail "Routine WPN snapshot is not the canonical 25-mile snapshot"
+            } else {
+                $freshness = if ($age.TotalHours -lt 24) { "fresh" } else { "stale" }
+                Pass ("WPN snapshot present ({0:N1} hours old, {1}, 25-mile radius)" -f $age.TotalHours, $freshness)
+                $wpnNeedsRefresh = $age.TotalHours -ge 24
+            }
+        } catch {
+            Fail "WPN metadata could not be parsed"
+        }
     }
 }
 
-$nodeCandidates = @(
-    (Join-Path $realUserProfile ".cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"),
-    "node"
-)
-$nodeForUi = $null
-foreach ($candidate in $nodeCandidates) {
-    try {
-        if ($candidate -eq "node") {
-            $cmd = Get-Command node -ErrorAction Stop
-            $nodeForUi = $cmd.Source
-        } elseif (Test-Path $candidate) {
-            $nodeForUi = $candidate
-        }
-        if ($nodeForUi) { break }
-    } catch {
-        $nodeForUi = $null
-    }
-}
-
-if (-not $nodeForUi) {
-    Fail "Node runtime unavailable for browser/UI readiness smoke"
-} elseif (-not (Test-Path $uiVerifier)) {
-    Fail "Browser/UI readiness verifier missing: scripts\verify_app_ui.mjs"
-} else {
-    try {
-        $bundledNodeModules = Join-Path $realUserProfile ".cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules"
-        if ((Test-Path $bundledNodeModules) -and [string]::IsNullOrWhiteSpace($env:CODEX_NODE_MODULES)) {
-            $env:CODEX_NODE_MODULES = $bundledNodeModules
-        }
-        $realPlaywrightBrowsers = Join-Path $realUserProfile "AppData\Local\ms-playwright"
-        if ((Test-Path $realPlaywrightBrowsers) -and [string]::IsNullOrWhiteSpace($env:PLAYWRIGHT_BROWSERS_PATH)) {
-            $env:PLAYWRIGHT_BROWSERS_PATH = $realPlaywrightBrowsers
-        }
-        & $nodeForUi $uiVerifier --scenario browser-smoke
-        if ($LASTEXITCODE -ne 0) { throw "browser smoke failed" }
-        Pass "Browser/UI verification lane"
-    } catch {
-        Fail "Browser/UI verification lane unavailable; repair Playwright/Node before UI work"
-    }
-}
-
-if (-not (Test-Path $metadata)) {
-    Fail "WPN snapshot metadata missing: output\wizards\metadata.json"
-} else {
-    try {
-        $wpn = Get-Content -Raw $metadata | ConvertFrom-Json
-        $retrieved = [DateTimeOffset]::Parse($wpn.retrievedAt)
-        $age = [DateTimeOffset]::UtcNow - $retrieved
-        if ([double]$wpn.radiusMiles -ne 25.0) {
-            Fail "Routine WPN snapshot is not the canonical 25-mile snapshot"
-        } else {
-            $freshness = if ($age.TotalHours -lt 24) { "fresh" } else { "stale" }
-            Pass ("WPN snapshot present ({0:N1} hours old, {1}, 25-mile radius)" -f $age.TotalHours, $freshness)
-            $wpnNeedsRefresh = $age.TotalHours -ge 24
-        }
-    } catch {
-        Fail "WPN metadata could not be parsed"
-    }
-}
-
- $versionResult = Invoke-SupabaseCli -Arguments @("--version")
+$versionResult = Invoke-SupabaseCli -Arguments @("--version")
 if ($versionResult.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($versionResult.Text)) {
     Fail "Supabase CLI unavailable"
 } else {
@@ -291,4 +294,8 @@ if (-not $SkipLiveSmoke -and $wpnNeedsRefresh) {
 }
 
 Write-Host ""
-Write-Host "ENVIRONMENT READY"
+if ($DatabaseOnly) {
+    Write-Host "DATABASE READY"
+} else {
+    Write-Host "ENVIRONMENT READY"
+}

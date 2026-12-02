@@ -1,20 +1,9 @@
 # Session Bootstrap
 
-## Gate zero: environment readiness
+## Start the task
 
-In Cloud, select the offline development or bounded Supabase proposal procedure in
-[Environment Readiness](ENVIRONMENT_READINESS.md). For the Windows operational runner, run:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/check_environment_readiness.ps1
-```
-
-If it reports `ENVIRONMENT NOT READY`, stop. Follow
-[`ENVIRONMENT_READINESS.md`](ENVIRONMENT_READINESS.md); do not begin useful
-work while rediscovering or repairing prerequisites.
-
-Use this note to resume work quickly without re-discovering the current
-baseline, environmental quirks, or recently settled project rules.
+Open the files or source the task needs. For live operations or a missing
+dependency, use the relevant section of [Environment readiness](ENVIRONMENT_READINESS.md).
 
 ## Current hardened baseline
 
@@ -115,8 +104,7 @@ show completion:
 - Supabase/data work: inspect the live table, view, function, or row state;
 - Discord/community proof work: check the recorded Signals, source mappings,
   and accepted surface records before rerunning a scanner;
-- platform work: run the readiness gate and trust `ENVIRONMENT READY` unless a
-  concrete command fails.
+- platform work: exercise the specific command or service being repaired.
 
 If `CURRENT_FRONTIER.md`, backlog text, code, and live state disagree, pause the
 work lane and repair the handoff note first. The goal is to prevent context

@@ -29,7 +29,7 @@ if (-not [string]::IsNullOrWhiteSpace($DatabaseUrl)) {
     $env:DO_NOT_TRACK = "1"
     New-Item -ItemType Directory -Force -Path $secretDir | Out-Null
     Set-Content -Path $dbUrlPath -Value $DatabaseUrl -NoNewline -Encoding UTF8
-    powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check_environment_readiness.ps1")
+    powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check_environment_readiness.ps1") -DatabaseOnly
     exit $LASTEXITCODE
 }
 
@@ -62,4 +62,5 @@ New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA | Out-Null
 supabase projects list --output json | Out-Null
 supabase link --project-ref $ProjectRef
 
-powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check_environment_readiness.ps1")
+powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check_environment_readiness.ps1") -DatabaseOnly
+exit $LASTEXITCODE

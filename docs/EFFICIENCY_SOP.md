@@ -30,13 +30,8 @@ That means:
 - checkpoint before risky edits
 - stop once the question has been answered
 
-Platform readiness is a hard gate, not a background inconvenience. When a
-runtime, connector, browser, network, authentication, or CLI failure is
-identified as an environment problem, the current tranche becomes capability
-repair only. Do not keep researching, redesigning workflow, expanding proposals,
-or inventing workaround-heavy ordinary operation while the platform is half
-ready. Resume useful work only when the exact capability is `READY`, or stop
-with one exact external dependency named.
+If a required service or tool fails, repair it and retest the affected step.
+Continue work with independent prerequisites.
 
 Generated JSON/export files are recovery/debug artifacts, not a normal research
 surface. Do not compare against, refresh, or reason from JSON during ordinary
@@ -698,10 +693,7 @@ current authorized task still has safe work remaining.
 
 ### 1a. Capability and compaction checklist
 
-When a capability appears unavailable:
-
-0. start `scripts/capability_readiness.py` for the exact operation when the
-   baseline environment gate cannot test that capability directly;
+When a capability required by the current operation appears unavailable:
 
 1. identify the failed layer precisely;
 2. inspect available tools, skills, plugins, runtimes, and approved alternate
