@@ -1,19 +1,11 @@
 # Agent Instructions
 
-For Codex Cloud development-only work, use the offline readiness lane in
-`docs/ENVIRONMENT_READINESS.md`. For a bounded Supabase research proposal, follow the Cloud connector readiness
-procedure in the same document. The operational gate below otherwise applies to
-live data, source research, crawler runs, and production operations.
-
-Before substantive research, data, crawler, or app work, run the mandatory
-environment gate in `docs/ENVIRONMENT_READINESS.md` with its required
-user-profile permission. A sandboxed result is not authoritative for Supabase
-CLI authentication or linked-query readiness. If an initial invocation was
-sandboxed or reports a platform/capability failure, immediately run one bounded
-repair cycle: rerun through the documented permission path, diagnose and remedy
-an agent-fixable cause, then retest the exact failed capability. Stop and report
-`ENVIRONMENT NOT READY` only when the properly privileged retry still fails on
-a genuine prerequisite that cannot be repaired inside the task.
+Start with the requested operation. Read files or inspect a public source
+directly. For UI work, run the relevant browser scenario. For live data,
+verify the intended database and the access needed for that operation. Run
+the WPN refresh when that source is needed and refresh is authorized.
+Use `docs/ENVIRONMENT_READINESS.md` for specific checks or a full Windows
+runner diagnostic. A missing dependency blocks only the step that needs it.
 
 Read `README.md`, `docs/PROJECT_CONTEXT.md`, `CURRENT_FRONTIER.md`, and
 `docs/WORK_BACKLOG.md` before substantive research, data, or app work.
@@ -46,10 +38,7 @@ If a tool, connector, runtime, browser path, or task capability appears
 unavailable, follow the Capability Recovery and Task Continuity protocol in
 `docs/COLLABORATION_SOP.md` and its concise checklist in
 `docs/EFFICIENCY_SOP.md`. Do not treat the first failed path as proof that the
-capability is unavailable. Platform repair becomes the active task until the
-capability passes its smoke test or one exact external dependency is proven;
-do not preserve a known agent-fixable platform fault as a backlog item or ask
-the user to work around it.
+capability is unavailable. Repair the capability needed for the operation and continue independent work.
 
 If repeated compaction threatens execution continuity, follow the Compaction
 Resilience protocol in `docs/COLLABORATION_SOP.md`. Marker count alone is not a

@@ -14,10 +14,9 @@ The durable product and research requirements are summarized in
 changing research logic, schemas, ranking, crawler behavior, or interface
 structure.
 
-Before substantive work, the mandatory environment gate is
-[`docs/ENVIRONMENT_READINESS.md`](docs/ENVIRONMENT_READINESS.md). If the
-readiness script reports `ENVIRONMENT NOT READY`, stop before research or data
-work.
+Source research and documentation can start directly. For a task that needs
+the database, a browser or the crawler, use its specific check in
+[Environment readiness](docs/ENVIRONMENT_READINESS.md).
 
 The researched visual and interaction direction is documented in
 [`docs/UX_RESEARCH.md`](docs/UX_RESEARCH.md).
