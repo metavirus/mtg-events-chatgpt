@@ -220,8 +220,9 @@ permalink. Per-post cursors live in the parent watch row and only verified
 posts update their cursors. Inaccessible or unrendered posts are not proof of
 quiet.
 
-For a mapped route with a previous message ID, the same job can use the existing
-ten-window envelope (unless a smaller operator override is given). Adjacent
+For a mapped route with a previous message ID, automatic catch-up uses the
+existing per-route timeout rather than stopping after a fixed window count.
+An explicit diagnostic window override is still honored. Adjacent
 windows must overlap and the exact saved ID must be observed before advancing.
 If the bounded run cannot reach it, the old cursor and sanitized reason are
 retained and the run reports a warning. This does not claim to cover archived

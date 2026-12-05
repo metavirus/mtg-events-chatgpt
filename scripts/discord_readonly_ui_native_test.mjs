@@ -31,6 +31,11 @@ const maxReadWindows = Number.parseInt(process.argv[9] || '1', 10);
 const discovery = JSON.parse(process.argv[10] || 'null');
 const savedMessageId = process.argv[11] || null;
 const savedForumCursors = JSON.parse(process.argv[12] || '{}');
+const routeTimeoutMs = Number(process.argv[13] || 0);
+const routeStartedAt = performance.now();
+// Reserve enough of the caller's existing timeout to close the browser and
+// retain a sanitized result rather than letting the process die mid-read.
+const canCatchUp = () => routeTimeoutMs > 0 && performance.now() - routeStartedAt < routeTimeoutMs - 10_000;
 const diagnosticTerm = (process.env.DISCORD_SURVEY_DIAGNOSTIC_TERM || '').trim();
 const targetRoute = targetUrl?.match(/^https:\/\/discord(app)?\.com\/channels\/(\d+)\/(\d+)$/i);
 if (!targetRoute) throw new Error('Pass one exact mapped Discord channel URL');
@@ -983,7 +988,7 @@ async function classifyBoundedWindows(page, channelLabel, cursor = null, forum =
         {expectExactRoute:!forum,forumPath:forum?.path,channelLabel,waitMs:0});
     }
   }
-  for (let index = 0; index < maxReadWindows; index += 1) {
+  for (let index = 0; index < maxReadWindows || (cursor && canCatchUp()); index += 1) {
     const current = await classifyTinyWindow(page,forum?.id);
     proof.observe(current.messages);
     windows.push({
@@ -998,7 +1003,10 @@ async function classifyBoundedWindows(page, channelLabel, cursor = null, forum =
       const key = message.messageId || `${message.timestamp || ''}:${message.text}`;
       messagesByKey.set(key, message);
     }
-    if (proof.reached || index + 1 >= maxReadWindows) break;
+    if (proof.reached || (index + 1 >= maxReadWindows && !(cursor && canCatchUp()))) {
+      if (cursor && !proof.reached && routeTimeoutMs) stopReason = 'existing_route_deadline_reached';
+      break;
+    }
 
     const movement = await scrollMessageViewport(page,forum?.id,current.firstSeenMessageId);
     windows.at(-1).historyMovement = movement;
@@ -1068,6 +1076,12 @@ async function readForumPosts(page, cards) {
   result.forum = {visible:cards.length, read:0, gaps:[], cursors:{}, posts:[]};
   try {
     for (const post of cards) {
+      if (routeTimeoutMs && !canCatchUp()) {
+        for (const remaining of cards.slice(cards.indexOf(post))) {
+          result.forum.gaps.push({id:remaining.id,reason:'existing_route_deadline_reached'});
+        }
+        break;
+      }
       if (new URL(page.url()).pathname !== parentPath) {
         expectedRoute.channelId = parentId;
         const nav = await markAndInspectNavigation(page);
