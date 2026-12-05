@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { isDiscordLoginUrl, shouldSaveDiscordSession } from './discord_session_safety.mjs';
 import { chooseDiscordDiscoveryRoutes, countDiscordDiagnosticMatches } from './lib/discord_route_discovery.mjs';
+import { newHistoryProof } from './lib/discord_history.mjs';
 
 import {
   assertDiscordReadOnlyState,
@@ -28,6 +29,8 @@ const maxVisibleMessages = Number.parseInt(process.argv[7] || '5', 10);
 const passMode = process.argv[8] || 'routine_survey';
 const maxReadWindows = Number.parseInt(process.argv[9] || '1', 10);
 const discovery = JSON.parse(process.argv[10] || 'null');
+const savedMessageId = process.argv[11] || null;
+const savedForumCursors = JSON.parse(process.argv[12] || '{}');
 const diagnosticTerm = (process.env.DISCORD_SURVEY_DIAGNOSTIC_TERM || '').trim();
 const targetRoute = targetUrl?.match(/^https:\/\/discord(app)?\.com\/channels\/(\d+)\/(\d+)$/i);
 if (!targetRoute) throw new Error('Pass one exact mapped Discord channel URL');
@@ -279,7 +282,10 @@ async function expectedAckIsRouteBound(page, entry) {
   if (entry.requestContext === 'events_surface_navigation' && detail.channelId === result.guildLandingChannelId) {
     return page.evaluate(guildId => location.pathname.startsWith('/channels/' + guildId + '/'), expectedRoute.guildId);
   }
-  if (!['server_selection', 'channel_selection', 'message_rendering'].includes(entry.requestContext)) return false;
+  if (!['server_selection', 'channel_selection', 'message_rendering', 'forum_navigation'].includes(entry.requestContext)) return false;
+  if (entry.requestContext === 'forum_navigation' && result.provenForumChannelIds?.includes(detail.channelId)) {
+    return page.evaluate(guildId => location.pathname.startsWith('/channels/' + guildId + '/'), expectedRoute.guildId);
+  }
   // A delayed acknowledgement for the already-proven landing channel can
   // arrive while clicking into or rendering the mapped target. It remains
   // network-blocked and the recorded ID was proved in this one guild only.
@@ -352,6 +358,9 @@ async function verifyStage(page, stageName, options = {}) {
   if (gateLabels.length) throw new Error(`visible join/verification gate: ${gateLabels.join(', ')}`);
   if (options.expectExactRoute && !safety.routeIdentity?.matches) {
     throw new Error('expected guild/channel route identity not reached');
+  }
+  if (options.forumPath && new URL(safety.url).pathname !== options.forumPath) {
+    throw new Error('expected forum post route identity not reached');
   }
   if (options.expectExactRoute) {
     const normalizeLabel = (value) => value.toLowerCase()
@@ -883,10 +892,11 @@ async function probeFolderTooltips(page) {
   return { count, probes, matches, uniqueMatch: matches.length === 1 };
 }
 
-async function classifyTinyWindow(page) {
+async function classifyTinyWindow(page, channelId = null) {
   const messages = await extractDiscordVisibleMessages(page, {
     limit: maxVisibleMessages,
-    maxCharactersPerMessage: 1200
+    maxCharactersPerMessage: 1200,
+    channelId
   });
   const patterns = [
     ['user_involvement', /\bmetavirus\b/],
@@ -922,12 +932,14 @@ async function classifyTinyWindow(page) {
   };
 }
 
-async function scrollMessageViewportBack(page) {
-  return page.evaluate(() => {
+async function scrollMessageViewport(page, channelId = null, anchorId = null, toTail = false) {
+  return page.evaluate(({channelId,anchorId,toTail}) => {
     const firstMessage = [...document.querySelectorAll('[id^="chat-messages-"], [role="article"]')]
       .find((element) => {
         const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
+        return rect.width > 0 && rect.height > 0 && (!channelId ||
+          element.id.startsWith('chat-messages-'+channelId+'-') ||
+          (element.getAttribute('data-list-item-id') || '').startsWith('chat-messages___'+channelId+'-'));
       });
     if (!firstMessage) return { moved: false, reason: 'no_visible_message' };
 
@@ -941,22 +953,39 @@ async function scrollMessageViewportBack(page) {
     if (!scroller || scroller === document.body) return { moved: false, reason: 'no_message_scroller' };
 
     const before = scroller.scrollTop;
-    // Move less than half a viewport so tall Discord messages remain present
-    // in at least one adjacent extraction window. Deduplication removes the
-    // intentional overlap.
-    const target = Math.max(0, before - Math.max(180, Math.floor(scroller.clientHeight * 0.4)));
+    // Use the oldest sampled message as an anchor: move it near the bottom
+    // without scrolling it out, so the next extraction can overlap that ID
+    // and still pick up the maximum available older messages.
+    const anchor = /^\d{15,22}$/.test(anchorId || '') && [...scroller.querySelectorAll('[id^="chat-messages-"], [data-list-item-id^="chat-messages___"]')]
+      .find(element => (element.id || element.getAttribute('data-list-item-id') || '').endsWith('-'+anchorId) ||
+        element.id === 'chat-messages-'+anchorId);
+    const bottom = Math.min(innerHeight,scroller.getBoundingClientRect().bottom);
+    const step = anchor ? bottom-anchor.getBoundingClientRect().top-36 : scroller.clientHeight * 0.2;
+    const target = toTail ? scroller.scrollHeight-scroller.clientHeight :
+      Math.max(0, before - Math.min(scroller.clientHeight-12,Math.max(24, Math.floor(step))));
     scroller.scrollTop = target;
     scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
     return { moved: target !== before, before, after: target };
-  });
+  },{channelId,anchorId,toTail});
 }
 
-async function classifyBoundedWindows(page, channelLabel) {
+async function classifyBoundedWindows(page, channelLabel, cursor = null, forum = null) {
   const windows = [];
   const messagesByKey = new Map();
+  const proof = newHistoryProof(cursor);
+  let stopReason = 'existing_window_budget_exhausted';
 
+  if (cursor || forum) {
+    const positioned = await scrollMessageViewport(page,forum?.id,null,true);
+    if (positioned.moved) {
+      await page.waitForTimeout(700);
+      await verifyStage(page,'history_tail_verified',
+        {expectExactRoute:!forum,forumPath:forum?.path,channelLabel,waitMs:0});
+    }
+  }
   for (let index = 0; index < maxReadWindows; index += 1) {
-    const current = await classifyTinyWindow(page);
+    const current = await classifyTinyWindow(page,forum?.id);
+    proof.observe(current.messages);
     windows.push({
       index: index + 1,
       messageCount: current.messageCount,
@@ -969,14 +998,18 @@ async function classifyBoundedWindows(page, channelLabel) {
       const key = message.messageId || `${message.timestamp || ''}:${message.text}`;
       messagesByKey.set(key, message);
     }
-    if (index + 1 >= maxReadWindows) break;
+    if (proof.reached || index + 1 >= maxReadWindows) break;
 
-    const movement = await scrollMessageViewportBack(page);
+    const movement = await scrollMessageViewport(page,forum?.id,current.firstSeenMessageId);
     windows.at(-1).historyMovement = movement;
-    if (!movement.moved) break;
+    if (!movement.moved) {
+      stopReason = movement.reason || 'history_did_not_scroll';
+      break;
+    }
     result.readOnlyHistoryTraversalUsed = true;
     await page.waitForTimeout(900);
-    await verifyStage(page, `bounded_history_window_${index + 2}`, { expectExactRoute: true, channelLabel, waitMs: 50 });
+    await verifyStage(page, `bounded_history_window_${index + 2}`,
+      { expectExactRoute: !forum, forumPath:forum?.path, channelLabel, waitMs: 50 });
   }
 
   const messages = [...messagesByKey.values()].sort((a, b) =>
@@ -998,7 +1031,7 @@ async function classifyBoundedWindows(page, channelLabel) {
       categories,
       text: message.text.slice(0, 500)
     }];
-  }).slice(0, 30);
+  });
   const categories = [...new Set(findingCandidates.flatMap((candidate) => candidate.categories))];
   const timestamps = messages.map((message) => message.timestamp).filter(Boolean);
   return {
@@ -1011,8 +1044,86 @@ async function classifyBoundedWindows(page, channelLabel) {
     lastSeenMessageAt: timestamps.at(-1) || null,
     usefulFindingPresent: categories.length > 0,
     usefulCategories: categories,
-    findingCandidates
+    findingCandidates,
+    history:proof.result(stopReason)
   };
+}
+
+async function mountedForumCards(page) {
+  return page.locator('li[data-item-role="item"] > div[data-item-id][class*="mainCard"]').evaluateAll(elements =>
+    elements.flatMap(element => {
+      const rect = element.getBoundingClientRect();
+      const id = element.getAttribute('data-item-id');
+      const title = element.querySelector('h3[class*="postTitleText"]')?.textContent?.trim();
+      return title && /^\d{15,22}$/.test(id || '') && rect.width > 0 && rect.height > 0
+        ? [{id,title}] : [];
+    }));
+}
+
+async function readForumPosts(page, cards) {
+  const parentId = expectedRoute.channelId;
+  const prefix = `/channels/${expectedRoute.guildId}/`;
+  const parentPath = prefix+parentId;
+  result.provenForumChannelIds = [parentId];
+  result.forum = {visible:cards.length, read:0, gaps:[], cursors:{}, posts:[]};
+  try {
+    for (const post of cards) {
+      if (new URL(page.url()).pathname !== parentPath) {
+        expectedRoute.channelId = parentId;
+        const nav = await markAndInspectNavigation(page);
+        if (nav.visibleChannelAnchorCount !== 1) throw new Error('forum parent route no longer uniquely visible');
+        requestStage = 'forum_navigation';
+        await controlledNavigationClick(page,'channel',parentPath,true);
+        await verifyStage(page,'forum_parent_verified',{expectExactRoute:true,waitMs:900});
+      }
+      await verifyStage(page,'forum_before_post',{expectExactRoute:true,waitMs:0});
+      const target = page.locator(`li[data-item-role="item"] > div[class*="mainCard"][data-item-id="${post.id}"] h3[class*="postTitleText"]`);
+      if (await target.count() !== 1 || !await target.isVisible() || (await target.textContent()).trim() !== post.title) {
+        result.forum.gaps.push({id:post.id,reason:'forum_card_not_unique'});
+        continue;
+      }
+      if (!await target.evaluate(el => !el.closest('button,a,form,[contenteditable="true"],[role="textbox"]'))) {
+        result.forum.gaps.push({id:post.id,reason:'forum_card_control_not_proven'});
+        continue;
+      }
+      // No menu, link text, composer, reaction, or forum creation control is
+      // touched. The card's stable thread ID must match the actual destination.
+      requestStage = 'forum_navigation';
+      result.provenForumChannelIds.push(post.id);
+      try {
+        await target.scrollIntoViewIfNeeded({timeout:5000});
+        await target.click({timeout:5000});
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        await verifyStage(page,'forum_click_timeout_verified',{waitMs:0});
+        result.forum.gaps.push({id:post.id,reason:'forum_card_navigation_timed_out'});
+        continue;
+      }
+      const forumPath = parentPath+'/threads/'+post.id;
+      const destination = {id:post.id,path:forumPath};
+      try {
+        await verifyStage(page,'forum_post_verified',{forumPath,waitMs:1600});
+      } catch (error) {
+        if (error.message !== 'expected forum post route identity not reached') throw error;
+        await verifyStage(page,'forum_post_identity_failed',{waitMs:0});
+        result.forum.gaps.push({id:post.id,reason:'forum_destination_not_verified'});
+        break;
+      }
+      const content = await classifyBoundedWindows(page,post.title,savedForumCursors[post.id] || null,destination);
+      await verifyStage(page,'forum_post_read_verified',{forumPath,waitMs:0});
+      if (!content.messageCount || !content.history.complete) {
+        result.forum.gaps.push({id:post.id,reason:content.history.reason || 'forum_post_has_no_verified_messages'});
+      } else if (content.lastSeenMessageId) {
+        result.forum.cursors[post.id] = content.lastSeenMessageId;
+      }
+      result.forum.posts.push({href:prefix+post.id,kind:'thread',messageCount:content.messageCount,
+        findingCandidates:content.findingCandidates,observedDiagnosticMatches:content.observedDiagnosticMatches});
+      result.forum.read++;
+      requestStage = 'forum_navigation';
+    }
+  } finally {
+    expectedRoute.channelId = parentId;
+  }
 }
 
 async function sampleVisibleDiscovery(page) {
@@ -1217,10 +1328,21 @@ try {
 
   if (mode === 'content') {
     requestStage = 'message_rendering';
-    const windowResult = await classifyBoundedWindows(page);
+    const forumCards = await mountedForumCards(page);
+    if (forumCards.length) {
+      await readForumPosts(page,forumCards);
+      result.messageContentInspected = result.forum.read > 0;
+      result.history = {complete:result.forum.gaps.length === 0, reason:result.forum.gaps[0]?.reason || null};
+      result.messageWindow = {messageCount:result.forum.posts.reduce((sum,p) => sum+p.messageCount,0)};
+      result.status = 'content_read_succeeded_safely';
+      result.routeState = 'ui_native_read_verified';
+      result.latestRunResult = result.forum.read ? 'forum_posts_read' : 'forum_posts_unverified';
+    } else {
+    const windowResult = await classifyBoundedWindows(page, undefined, savedMessageId);
     await verifyStage(page, 'bounded_content_read_verified', { expectExactRoute: true, waitMs: 100 });
     result.messageContentInspected = true;
     result.contentWindows = windowResult.windows;
+    result.history = windowResult.history;
     result.messageWindow = {
       messageCount: windowResult.messageCount,
       firstSeenMessageId: windowResult.firstSeenMessageId,
@@ -1238,6 +1360,7 @@ try {
       ? 'read_verified_with_blocked_client_state'
       : (windowResult.usefulFindingPresent ? 'useful_finding' : 'quiet');
     if (discovery) await sampleVisibleDiscovery(page);
+    }
   } else {
     result.status = 'shell_reached_safely';
     result.routeState = 'ui_native_shell_only';

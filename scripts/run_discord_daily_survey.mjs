@@ -107,6 +107,7 @@ function parseArgs(argv) {
     excludeSurfaces: [],
     maxVisibleMessages: 5,
     maxReadWindows: 3,
+    explicitReadWindows: false,
     maxRouteRetries: 1
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -120,7 +121,10 @@ function parseArgs(argv) {
     else if (arg === '--surface') args.surface = argv[++i] || null;
     else if (arg === '--exclude-surface') args.excludeSurfaces.push(argv[++i] || '');
     else if (arg === '--max-visible-messages') args.maxVisibleMessages = Number.parseInt(argv[++i] || '', 10);
-    else if (arg === '--max-read-windows') args.maxReadWindows = Number.parseInt(argv[++i] || '', 10);
+    else if (arg === '--max-read-windows') {
+      args.maxReadWindows = Number.parseInt(argv[++i] || '', 10);
+      args.explicitReadWindows = true;
+    }
     else if (arg === '--max-route-retries') args.maxRouteRetries = Number.parseInt(argv[++i] || '', 10);
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -311,8 +315,10 @@ function runHarnessAttempt(row, args) {
     row.channel_name,
     String(args.maxVisibleMessages),
     'routine_survey',
-    String(args.maxReadWindows),
-    JSON.stringify(args.discovery || null)
+    String((row.last_seen_message_id || Object.keys(forumCursors(row.notes)).length) && !args.explicitReadWindows ? 10 : args.maxReadWindows),
+    JSON.stringify(args.discovery || null),
+    row.last_seen_message_id || '',
+    JSON.stringify(forumCursors(row.notes))
   ], {
     env,
     timeout: HARNESS_TIMEOUT_MS
@@ -434,7 +440,10 @@ function classifyHarness(row, harness) {
     latestRunResult: harness.latestRunResult,
     routeState: harness.routeState,
     messageWindow: harness.messageWindow,
-    historyGap: discordHistoryGap(row.last_seen_message_id, harness.messageWindow),
+    historyGap: harness.history ? harness.history.complete !== true : discordHistoryGap(row.last_seen_message_id, harness.messageWindow),
+    historyReason: harness.history?.reason || null,
+    forum: harness.forum || null,
+    priorForumCursors: forumCursors(row.notes),
     priorMessageId: row.last_seen_message_id || null,
     usefulFindingPresent: materialCandidates.length > 0,
     usefulCategories: categories,
@@ -447,6 +456,15 @@ function classifyHarness(row, harness) {
     prohibitedSuccessfulResponses: harness.prohibitedSuccessfulResponses || [],
     logPath: harness.logPath
   };
+}
+
+function forumCursors(notes) {
+  const line = String(notes || '').split('\n').find(item => item.startsWith('Forum cursors: '));
+  if (!line) return {};
+  try {
+    return Object.fromEntries(Object.entries(JSON.parse(line.slice('Forum cursors: '.length)))
+      .filter(([thread,id]) => /^\d{15,22}$/.test(thread) && /^\d{15,22}$/.test(id)));
+  } catch { return {}; }
 }
 
 // A full bounded sample newer than the previous cursor does not prove what
@@ -625,7 +643,13 @@ async function writeWatchlist(results) {
   const writable = results.filter((result) => result.messageWindow && result.watchlistResult);
   if (writable.length === 0) return { skipped: true, reason: 'no writable results' };
   const values = writable.map((result) => {
-    const note = `Daily Discord survey: ${result.outcome}; exact guarded UI-native route ${result.routeState}; ${result.messageWindow.messageCount || 0} visible messages; no external Discord state changed.`;
+    const savedForum = {
+      ...result.priorForumCursors,
+      ...(!result.calendarWriteUnverified ? result.forum?.cursors : {})
+    };
+    const note = `Daily Discord survey: ${result.outcome}; ${result.messageWindow.messageCount || 0} messages inspected.` +
+      (result.historyGap ? ` Unverified cursor retained: ${result.historyReason || 'calendar_or_history_unverified'}.` : '') +
+      (Object.keys(savedForum).length ? '\nForum cursors: '+JSON.stringify(savedForum) : '');
     return `(${[
       sqlLiteral(result.rowId),
       sqlLiteral(new Date().toISOString()),
@@ -685,6 +709,11 @@ function publicRunSummary(runLog) {
     completedRouteCount: runLog.results.length,
     verifiedRouteCount: runLog.results.filter((row) => row.routeState === 'ui_native_read_verified').length,
     historyGapCount: runLog.results.filter((row) => row.historyGap).length,
+    historyGaps: runLog.results.filter(row => row.historyGap).map(({rowId,historyReason}) => ({
+      rowId, reason:historyReason || 'calendar_or_history_unverified'
+    })),
+    forum: {visible:runLog.results.reduce((n,r) => n+(r.forum?.visible || 0),0),
+      read:runLog.results.reduce((n,r) => n+(r.forum?.read || 0),0)},
     surfaceWriteAttempted: runLog.surfaceCheckWrite?.attempted || 0,
     surfaceWriteSucceeded: runLog.surfaceCheckWrite?.succeeded || 0,
     surfaceWriteFailed: failedSurfaceWrites,
@@ -695,6 +724,7 @@ function publicRunSummary(runLog) {
     calendar: {candidates:runLog.calendarPackets?.length || 0, panelFailures:runLog.calendarPanelFailures || 0,
       attempted:runLog.calendarWrite?.attempted || 0, saved:runLog.calendarWrite?.saved || 0,
       review:runLog.calendarWrite?.review || 0, failed:runLog.calendarWrite?.failed || 0,
+      occurrences:runLog.calendarWrite?.occurrences || [],
       failures:(runLog.calendarWrite?.failures || []).map(({rowId,reason}) => ({rowId,reason}))},
     discovery: runLog.discoverySummary,
     finishedAt: runLog.finishedAt
@@ -929,10 +959,13 @@ async function main() {
       runLog.calendarWrite = deliverDiscordCalendar(runLog.calendarPackets, packet => {
         const reply = run(PYTHON,['scripts/promote_discord_calendar.py'],{input:JSON.stringify(packet),timeout:WRITE_TIMEOUT_MS});
         if (reply.status !== 0) throw new Error('Calendar operation failed');
-        return JSON.parse(reply.stdout).outcome;
+        return JSON.parse(reply.stdout);
       });
       const calendarFailures = new Set(runLog.calendarWrite.failures.map(item => item.rowId));
-      for (const result of runLog.results) if (calendarFailures.has(result.rowId)) result.historyGap = true;
+      for (const result of runLog.results) if (calendarFailures.has(result.rowId)) {
+        result.historyGap = true;
+        result.calendarWriteUnverified = true;
+      }
       runLog.surfaceCheckWrite = await writeSurfaceChecks(runLog.results);
       try {
         runLog.watchlistWrite = await writeWatchlist(runLog.results);

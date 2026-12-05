@@ -209,7 +209,28 @@ December 3 weekly schedule, and its December 4 two-night venue confirmation.
 Use `node --test scripts/test_discord_calendar.mjs` for the routing fixture and
 `scripts/test_discord_calendar_writer.py` with a disposable localhost
 `podhop_discord_fixture` database for SQL and replay checks. Existing capture
-limits, forum coverage, and schedule delay are separate work.
+limits, archived forum coverage, and schedule delay are separate work.
+
+### Forum and history catch-up
+
+Mapped forum channels read rendered post cards by their numeric thread IDs.
+The guard checks the exact guild, parent, and thread route; extraction reads
+only that thread's messages. Calendaring retains the originating thread
+permalink. Per-post cursors live in the parent watch row and only verified
+posts update their cursors. Inaccessible or unrendered posts are not proof of
+quiet.
+
+For a mapped route with a previous message ID, the same job can use the existing
+ten-window envelope (unless a smaller operator override is given). Adjacent
+windows must overlap and the exact saved ID must be observed before advancing.
+If the bounded run cannot reach it, the old cursor and sanitized reason are
+retained and the run reports a warning. This does not claim to cover archived
+forum posts or history beyond Discord's bounded UI window.
+
+Release proof is a scheduled run's sanitized calendar summary plus a targeted
+Supabase read of any newly created Discord-linked occurrence. A replay of an
+existing manual calendar entry is not proof of unattended creation. The cron
+is unchanged.
 
 The next Discord automation step is not "discover Discord again." It is the
 daily-sweep ladder below. Do not skip ahead to broad automation.

@@ -156,7 +156,9 @@ def build_writes(query, packet, today):
     raise ValueError("Unsupported Discord plan kind")
 
 
-def promote(query, packet, today):
+def promote(query, packet, today, receipt=None):
+    plan = packet['plan']
+    preexisting = dated_matches(query,packet['community'],plan) if plan['kind']=='dated' else []
     try:
         sql = build_writes(query, packet, today)
     except ReviewNeeded as error:
@@ -165,8 +167,12 @@ def promote(query, packet, today):
     if not sql:
         return 'expired'
     query('begin; set local statement_timeout = \'15s\';\n'+';\n'.join(sql)+';\ncommit;')
-    if packet['plan']['kind'] == 'dated' and len(dated_matches(query,packet['community'],packet['plan'])) != 1:
-        raise RuntimeError("No unique canonical occurrence verified after publishing")
+    if plan['kind'] == 'dated':
+        dated = dated_matches(query,packet['community'],plan)
+        if len(dated) != 1:
+            raise RuntimeError("No unique canonical occurrence verified after publishing")
+        if receipt is not None:
+            receipt.update(occurrenceId=dated[0]['occurrence_id'], created=not bool(preexisting))
     return 'saved'
 
 
@@ -177,7 +183,9 @@ def main():
     packet = json.load(sys.stdin)
     today = datetime.now(ZoneInfo('America/Los_Angeles')).date()
     query = lambda sql: psql_rows_or_raise(run_psql(sql, db))
-    print(json.dumps({'outcome': promote(query, packet, today)}))
+    result = {}
+    result['outcome'] = promote(query, packet, today, result)
+    print(json.dumps(result))
 
 
 if __name__ == '__main__':
