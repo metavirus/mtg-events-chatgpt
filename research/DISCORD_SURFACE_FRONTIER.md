@@ -188,6 +188,29 @@ Quiet outcomes:
 
 ## Next implementation checkpoint
 
+### December 5: Discord-to-calendar proof
+
+The existing daily worker now reads a visible, uniquely verified community
+Server Events panel once per guild. It extracts a bounded dialog, keeps
+Discord acknowledgements blocked, and passes structured dated cards, explicit
+weekly plans, and dated venue confirmations from both mapped and discovered
+channels to the calendar writer. A discovery is no longer counts-only.
+
+The writer uses the existing community-event promoter for dated cards. It
+links matching recurrences without duplicating them, keeps variable venues
+unassigned on the series, and confirms a named venue only for the matching
+date. Ambiguous matches go to the existing Codex coordination queue. A failed
+item does not stop other items, but its route cursor is not advanced; the
+sanitized aggregate distinguishes calendar failures from successful coverage.
+No new schedule or credentials are required.
+
+Regression cases: LCC's December 7 Commander meetup at Joe Jost's, MTG OC's
+December 3 weekly schedule, and its December 4 two-night venue confirmation.
+Use `node --test scripts/test_discord_calendar.mjs` for the routing fixture and
+`scripts/test_discord_calendar_writer.py` with a disposable localhost
+`podhop_discord_fixture` database for SQL and replay checks. Existing capture
+limits, forum coverage, and schedule delay are separate work.
+
 The next Discord automation step is not "discover Discord again." It is the
 daily-sweep ladder below. Do not skip ahead to broad automation.
 

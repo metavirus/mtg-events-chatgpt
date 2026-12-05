@@ -1208,6 +1208,9 @@ function mapEventOccurrence(item, series, sourcesByOccurrence, sourcesBySeries) 
   const sourceLinks = [...new Map([...directSourceLinks, ...seriesSourceLinks].map((link) => [link.source_id, link])).values()];
   const selectedSourceLink = sourceLinks.find((link) => link.source_url) || sourceLinks[0];
   const directSourceIds = new Set(directSourceLinks.map((link) => link.source_id));
+  // Live occurrences keep date-specific community locations in the source-backed details.
+  const details = item.details || series.details || '';
+  const confirmedLocation = details.match(/^Confirmed location: ([^\r\n]+)(?:\r?\n|$)/);
   return {
     id: item.id,
     seriesId: item.series_id,
@@ -1223,11 +1226,11 @@ function mapEventOccurrence(item, series, sourcesByOccurrence, sourcesBySeries) 
     startDate: item.occurrence_date,
     startTime: normalizeTime(item.start_time || series.default_start_time),
     endTime: normalizeTime(item.end_time),
-    physicalLocation: item.physical_location_text || '',
+    physicalLocation: item.physical_location_text || confirmedLocation?.[1] || '',
     entryFee: item.entry_fee == null ? (series.entry_fee == null ? null : Number(series.entry_fee)) : Number(item.entry_fee),
     capacity: item.capacity,
     currency: series.currency || 'USD',
-    details: item.details || series.details || '',
+    details: confirmedLocation ? details.slice(confirmedLocation[0].length) : details,
     sourceIds: sourceLinks.map((link) => link.source_id),
     sourceId: selectedSourceLink?.source_id,
     sourceUrl: selectedSourceLink?.source_url || '',
@@ -3100,6 +3103,7 @@ function todayAvailability(event, now = new Date()) {
 
 function todayQuickEvent(event, recommended = false) {
   const place = store(event.storeId);
+  const destination = place?.address || event.physicalLocation;
   const fee = event.entryFee == null ? 'Fee not listed' : Number(event.entryFee) === 0 ? 'Free' : `$${event.entryFee}`;
   const hours = todayHoursInfo(place);
   const src = place?.hours?.sourceId ? source(place.hours.sourceId) : null;
@@ -3116,7 +3120,7 @@ function todayQuickEvent(event, recommended = false) {
     ${recommended ? `<p class="today-card-reason">${escapeHtml(todayRecommendationReason(event))}</p>` : ''}
     <div class="today-card-hours${!hours.verified || conflict ? ' uncertain' : ''}"><span>Store hours today</span><strong>${escapeHtml(hours.schedule)}</strong>${conflict || !hours.verified || hours.isOpen ? `<small>${escapeHtml(conflict ? 'Event time conflicts with store hours · check first' : hours.detail)}</small>` : ''}${src?.url ? `<details class="today-hours-evidence"><summary>Hours details</summary><a href="${escapeHtml(src.url)}" target="_blank" rel="noreferrer">View hours source ↗</a></details>` : ''}</div>
     ${event.alternateListings?.length ? `<details class="today-card-alternates"><summary>${event.alternateListings.length + 1} matching listings</summary>${event.alternateListings.map(item => `<button class="text-button" data-event-id="${escapeHtml(item.id)}" data-date="${dateKey(item.occurrenceDate)}">View other listing</button>`).join('')}</details>` : ''}
-    <div class="today-card-actions">${place ? `<a href="${mapsUrl(place)}" target="_blank" rel="noreferrer">Directions ↗</a>` : ''}<button class="text-button" data-event-id="${escapeHtml(event.id)}" data-date="${dateKey(event.occurrenceDate)}">Event details →</button></div>
+    <div class="today-card-actions">${destination ? `<a href="${mapsUrl({address:destination})}" target="_blank" rel="noreferrer">Directions ↗</a>` : ''}<button class="text-button" data-event-id="${escapeHtml(event.id)}" data-date="${dateKey(event.occurrenceDate)}">Event details →</button></div>
   </article>`;
 }
 
@@ -5768,9 +5772,11 @@ function googleCalendarUrl(event, place, date) {
   const [hour = 18, minute = 0] = (eventStartTime(event) || '18:00').split(':').map(Number);
   const start = new Date(date); start.setHours(hour, minute, 0, 0);
   const end = new Date(start);
-  if (event.endTime) {
-    const [endHour, endMinute = 0] = event.endTime.split(':').map(Number);
+  const endTime = event.endTime || event.recurrence?.endTime;
+  if (endTime) {
+    const [endHour, endMinute = 0] = endTime.split(':').map(Number);
     end.setHours(endHour, endMinute, 0, 0);
+    if (end < start) end.setDate(end.getDate()+1);
   } else {
     end.setHours(end.getHours() + 3);
   }
