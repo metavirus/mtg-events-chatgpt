@@ -318,7 +318,8 @@ function runHarnessAttempt(row, args) {
     String((row.last_seen_message_id || Object.keys(forumCursors(row.notes)).length) && !args.explicitReadWindows ? 10 : args.maxReadWindows),
     JSON.stringify(args.discovery || null),
     row.last_seen_message_id || '',
-    JSON.stringify(forumCursors(row.notes))
+    JSON.stringify(forumCursors(row.notes)),
+    String(!args.explicitReadWindows ? HARNESS_TIMEOUT_MS : 0)
   ], {
     env,
     timeout: HARNESS_TIMEOUT_MS
