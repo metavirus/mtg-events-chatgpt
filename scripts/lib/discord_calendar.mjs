@@ -87,7 +87,8 @@ export function collectDiscordCalendar(events, now = new Date().toISOString()) {
         proposals.set(id,{...base,url:'https://discord.com/channels/'+guild,evidence_id:id,plan});
       }
     } else if (result.routeState === 'ui_native_read_verified') {
-      const paths = [{href:new URL(result.channelUrl).pathname, findingCandidates:result.findingCandidates}, ...(result.discovery?.reads || [])];
+      const paths = [{href:new URL(result.channelUrl).pathname, findingCandidates:result.findingCandidates},
+        ...(result.discovery?.reads || []), ...(result.forum?.posts || [])];
       for (const {href,findingCandidates} of paths) {
         if (!/^\/channels\/\d+\/\d+$/.test(href)) continue;
         for (const candidate of findingCandidates || []) {
@@ -105,12 +106,16 @@ export function collectDiscordCalendar(events, now = new Date().toISOString()) {
 }
 
 export function deliverDiscordCalendar(packets, publish) {
-  const result = {attempted:packets.length,saved:0,review:0,expired:0,failed:0,failures:[]};
+  const result = {attempted:packets.length,saved:0,review:0,expired:0,failed:0,failures:[],occurrences:[]};
   for (const item of packets) {
     try {
-      const outcome = publish(item);
+      const reply = publish(item);
+      const outcome = typeof reply === 'string' ? reply : reply?.outcome;
       if (!['saved','review','expired'].includes(outcome)) throw new Error('Unconfirmed acceptance');
       result[outcome]++;
+      if (outcome === 'saved' && /^[a-zA-Z0-9_-]+$/.test(reply?.occurrenceId || '')) {
+        result.occurrences.push({occurrenceId:reply.occurrenceId, created:reply.created === true});
+      }
     } catch {
       result.failed++;
       result.failures.push({rowId:item.rowId,evidenceId:item.evidence_id,reason:'Calendar write not confirmed; recheck this source before advancing its cursor.'});

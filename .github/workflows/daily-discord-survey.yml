@@ -81,7 +81,7 @@ jobs:
         run: |
           node scripts/test_discord_surface_write_isolation.mjs
           node --test scripts/test_discord_route_discovery.mjs
-          node --test scripts/test_discord_calendar.mjs
+          node --test scripts/test_discord_calendar.mjs scripts/test_discord_history.mjs
           python scripts/test_refresh_daily_agent_status.py
           python scripts/test_recurring_surface_monitoring.py
 
@@ -149,8 +149,9 @@ jobs:
             const log = fs.existsSync(dir) && fs.readdirSync(dir).filter(name => name.endsWith(".json")).sort().at(-1);
             if (log) {
               const { results } = JSON.parse(fs.readFileSync(`${dir}/${log}`, "utf8"));
-              for (const { rowId, routeState, outcome, failureStage, externalDiscordStateChanged } of results) {
+              for (const { rowId, routeState, outcome, failureStage, externalDiscordStateChanged, historyGap, historyReason } of results) {
                 console.log(JSON.stringify({ rowId, routeState, outcome, failureStage, externalDiscordStateChanged }));
+                if (historyGap) console.log(`::warning::Discord coverage gap on ${rowId}: ${historyReason || "calendar or history not verified"}; cursor retained.`);
               }
             }'
 

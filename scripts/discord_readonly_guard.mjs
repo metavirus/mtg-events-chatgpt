@@ -340,7 +340,8 @@ async function readDiscordShellSafetyState(page, options = {}) {
 async function extractDiscordVisibleMessages(page, options = {}) {
   const limit = options.limit || 10;
   const maxCharactersPerMessage = options.maxCharactersPerMessage || 1000;
-  return page.evaluate(({ limit, maxCharactersPerMessage }) => {
+  const channelId = options.channelId || null;
+  return page.evaluate(({ limit, maxCharactersPerMessage, channelId }) => {
     const isVisible = (element) => {
       const rect = element.getBoundingClientRect();
       const style = window.getComputedStyle(element);
@@ -354,7 +355,9 @@ async function extractDiscordVisibleMessages(page, options = {}) {
     const normalize = (value) => value.replace(/\s+/g, ' ').trim();
     const candidates = [
       ...document.querySelectorAll('[id^="chat-messages-"], [role="article"]')
-    ].filter(isVisible);
+    ].filter(element => isVisible(element) && (!channelId ||
+      element.id.startsWith('chat-messages-'+channelId+'-') ||
+      (element.getAttribute('data-list-item-id') || '').startsWith('chat-messages___'+channelId+'-')));
 
     const seen = new Set();
     return candidates.map((element) => {
@@ -381,7 +384,7 @@ async function extractDiscordVisibleMessages(page, options = {}) {
       seen.add(key);
       return true;
     }).slice(-limit);
-  }, { limit, maxCharactersPerMessage });
+  }, { limit, maxCharactersPerMessage, channelId });
 }
 
 function assertDiscordReadOnlyState(state, options = {}) {

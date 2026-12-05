@@ -49,6 +49,9 @@ for attempt in range(2):
     assert [promote(query,packet,date(2026,12,4)) for packet in packets]==['saved']*3
 rows=query("select (select count(*) from event_series where community_id='mtg-oc') as week_slots, (select count(*) from event_sources) as evidence_links, (select count(*) from event_occurrences) as dated;")
 assert rows==[{'week_slots':'4','evidence_links':'7','dated':'3'}],rows
+receipt={}
+assert promote(query,packets[0],date(2026,12,4),receipt)=='saved'
+assert receipt=={'occurrenceId':'lcc-monday','created':False},receipt
 rows=query("select occurrence_date,start_time,end_time,split_part(details,chr(10),1) as location from event_occurrences where occurrence_date between '2026-12-04' and '2026-12-05' order by occurrence_date;")
 assert [x['location'] for x in rows]==['Confirmed location: Shuffle and Cut Games - Brea, Brea','Confirmed location: Joyful Toad TCG, Anaheim'],rows
 assert all(x['start_time']=='19:00:00' and x['end_time']=='00:00:00' for x in rows),rows
