@@ -224,6 +224,8 @@ const result = {
 result.storageStateHydration = await hydrateStorageStateFromEnvIfNeeded();
 
 const context = await chromium.launchPersistentContext(profileDir, {
+  timezoneId: 'America/Los_Angeles',
+  locale: 'en-US',
   headless: true,
   executablePath: browserExecutable,
   viewport: result.viewport,
@@ -272,6 +274,11 @@ function isTelemetryOnly(entry) {
 async function expectedAckIsRouteBound(page, entry) {
   const detail = classifyDiscordBlockedRequest(entry);
   if (detail.classification !== 'blocked_expected_ack') return false;
+  // The Events modal can trigger a delayed ack for the already-proven guild
+  // landing channel. It is still blocked on the wire.
+  if (entry.requestContext === 'events_surface_navigation' && detail.channelId === result.guildLandingChannelId) {
+    return page.evaluate(guildId => location.pathname.startsWith('/channels/' + guildId + '/'), expectedRoute.guildId);
+  }
   if (!['server_selection', 'channel_selection', 'message_rendering'].includes(entry.requestContext)) return false;
   // A delayed acknowledgement for the already-proven landing channel can
   // arrive while clicking into or rendering the mapped target. It remains
@@ -483,7 +490,8 @@ async function inspectDiscordEventsSurface(page) {
     document.querySelectorAll('[data-discord-readonly-nav-target="events"]').forEach((element) => {
       element.removeAttribute('data-discord-readonly-nav-target');
     });
-    const inspected = [...document.querySelectorAll('a[href], button, [role="button"], [role="treeitem"], [data-list-item-id]')]
+    const countedSelector = 'nav #channels ul[aria-label="Channels"] > li > div > div[class*="basicChannelRowLink"]';
+    const inspected = [...document.querySelectorAll('a[href], button, [role="button"], [role="treeitem"], [data-list-item-id], ' + countedSelector)]
       .filter((element) => visible(element) && outsideMessages(element))
       .map((element) => {
         const text = normalize(element.textContent);
@@ -496,7 +504,9 @@ async function inspectDiscordEventsSurface(page) {
         const ownerGuildId = guildOwnerMatch?.[1] || null;
         const insideServerRail = Boolean(element.closest('[aria-label*="Servers" i], [data-list-id*="guilds" i]'));
         const label = normalize(`${ariaLabel} ${title} ${text}`);
-        const eventShaped = /(^|\s)(server\s+)?events?(\s|$)/i.test(label) ||
+        const counted = element.matches(countedSelector) && /^\d+ Events?$/i.test(text) &&
+          !element.closest('form') && !element.querySelector('a[href], button, input');
+        const eventShaped = (element.matches(countedSelector) ? counted : /(^|\s)(server\s+)?events?(\s|$)/i.test(label)) ||
           /guild[-_ ]?events?/i.test(`${dataListItemId || ''} ${href || ''}`);
         const textChannelRoute = Boolean(
           href?.match(new RegExp(`^/channels/${guildId}/\\d+$`)) ||
@@ -572,8 +582,11 @@ async function prepareEventsNavigationTarget(page) {
     const insideMessageArea = Boolean(element.closest(
       '[data-message-composer], [role="textbox"], [id^="chat-messages-"], [aria-label*="Messages" i]'
     ));
-    const allowedLabel = /^(events|event details|view event)$/i.test(label);
-    const allowedElement = element.matches('button, [role="button"], a[href]');
+    const counted = /^\d+ Events?$/i.test(label) &&
+      element.matches('nav #channels ul[aria-label="Channels"] > li > div > div[class*="basicChannelRowLink"]') &&
+      !element.querySelector('a[href], button, input');
+    const allowedLabel = counted || /^(events|event details|view event)$/i.test(label);
+    const allowedElement = counted || element.matches('button, [role="button"], a[href]');
     if (!allowedLabel || !allowedElement || insideMessageArea || element.closest('form')) {
       throw new Error('Events navigation target is not a proven read-only structural control');
     }
@@ -595,6 +608,12 @@ async function extractDiscordEventsWindow(page) {
     const normalize = (value) => (value || '').replace(/\s+/g, ' ').trim();
     const directRoots = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [class*="modal" i]')]
       .filter(visible);
+    const officialRoots = [...document.querySelectorAll('[role="dialog"]')].filter(visible)
+      .filter(element => /^\s*\d+ Events?\s*$/im.test(element.innerText || '') &&
+        /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b.+[·•].+\b(?:AM|PM)\b/im.test(element.innerText || ''));
+    if (officialRoots.length === 1) {
+      return { rendered: true, rootRole: 'dialog', heading: 'Events', text: officialRoots[0].innerText, cards: [] };
+    }
     const eventActions = [...document.querySelectorAll('button, [role="button"], a[href]')]
       .filter(visible)
       .filter((element) => /^(interested|going|event details|view event|events)$/i.test(normalize(
@@ -1152,7 +1171,7 @@ try {
 
   navigation = await markAndInspectNavigation(page);
   result.stages.at(-1).navigation = navigation;
-  if (mode !== 'events' && navigation.visibleChannelAnchorCount === 0) {
+  if (navigation.visibleChannelAnchorCount === 0) {
     // The guild URL can resolve before Discord renders its channel sidebar.
     // Wait only for the exact mapped link, then rerun the guard and uniqueness proof.
     try {

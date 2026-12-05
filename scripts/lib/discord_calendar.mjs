@@ -1,0 +1,120 @@
+// Normalize only explicit planning facts. Leave other chatter on the existing
+// community-signal path; no model call or Discord write is involved.
+const DAY = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+const CLOCK = '(\\d{1,2}(?::\\d{2})?\\s*[ap]m)';
+const weekDays = DAY.join('|');
+const dayPattern = '(' + weekDays + ')s?(?:\\s*/\\s*(' + weekDays + ')s?)?';
+const pacific = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Los_Angeles', year:'numeric', month:'2-digit', day:'2-digit'});
+const normalize = text => String(text ?? '').replace(/\s+/g,' ').trim();
+
+function time(text) {
+  const m = text.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])m$/i);
+  if (!m || +m[1] < 1 || +m[1] > 12 || +(m[2] || 0) > 59) return null;
+  return String((+m[1] % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0)).padStart(2,'0') + ':' + (m[2] || '00');
+}
+
+function localDay(stamp, delta = 0) {
+  const d = new Date(stamp);
+  if (!Number.isFinite(+d)) return null;
+  const parts = Object.fromEntries(pacific.formatToParts(d).map(({type,value}) => [type,value]));
+  return new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day+delta)).toISOString().slice(0,10);
+}
+
+export function parseDiscordPlayMessage(candidate) {
+  const text = normalize(candidate.text);
+  const body = text.replace(/^.*?\b(?:AM|PM)\s+(?=@|we play|open for)/i,'');
+  const bracket = body.match(/\bbrackets?\s*([1-5])\s*[-–/]\s*([1-5])\b/i);
+  const schedule = body.match(/\b(?:we play|we meet|we get together)\s+every week[^:]*:\s*(.+)/i);
+  if (schedule && (bracket || /\b(?:EDH|Commander)\b/i.test(body))) {
+    const range = new RegExp('([^=]+?)\\s*=\\s*' + dayPattern + '\\s*' + CLOCK + '\\s*[-–]\\s*' + CLOCK,'gi');
+    const slots = [...schedule[1].matchAll(range)].flatMap(m => {
+      const start = time(m[4]), end = time(m[5]);
+      const venues = m[1].trim().split(/\s*\/\s*/).filter(Boolean);
+      const days = [m[2],m[3]].filter(Boolean).map(d => DAY.indexOf(d.toLowerCase()));
+      return start && end && venues.length ? days.map(day => ({day, start, end, venues})) : [];
+    });
+    if (slots.length) return {kind:'weekly', format:'Commander', bracket:bracket ? bracket[1]+'/'+bracket[2] : null, slots};
+  }
+  // An affirmative same-week location update resolves a previously saved
+  // flexible slot. No time or recurring venue is implied by this wording.
+  if (/\b(?:open for|we(?:'re| are) playing)\s+(?:tonight|today|tomorrow)\s+at\b/i.test(body)) {
+    const dates = [...body.matchAll(/\b(tonight|today|tomorrow)\s+at\s+([^,.;!?]+)(?=[,.;!?])/gi)].map(m => ({
+      date:localDay(candidate.timestamp,m[1].toLowerCase() === 'tomorrow' ? 1 : 0),
+      venue:normalize(m[2])
+    })).filter(m => m.date && m.venue);
+    if (dates.length) return {kind:'locations', dates};
+  }
+  return null;
+}
+
+export function parseDiscordEventDialog(text, observedAt) {
+  const observed = localDay(observedAt);
+  if (!observed) return [];
+  const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  const lines = String(text || '').split(/\r?\n/).map(normalize).filter(Boolean);
+  const header = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?\s*[·•]\s*(\d{1,2}(?::\d{2})?\s*[AP]M)$/i;
+  const positions = lines.flatMap((line,i) => header.test(line) ? [i] : []);
+  return positions.flatMap((i,p) => {
+    const h = lines[i].match(header), year = Number(observed.slice(0,4));
+    const month = months.indexOf(h[2].slice(0,3).toLowerCase());
+    if (month < 0 || +h[3] < 1 || +h[3] > 31) return [];
+    const date = [year,year+1].map(y => new Date(Date.UTC(y,month,+h[3])))
+      .find(d => d.getUTCMonth() === month && DAY[d.getUTCDay()].slice(0,3) === h[1].toLowerCase() && d.toISOString().slice(0,10) >= observed);
+    if (!date || +date - Date.parse(observed) > 366 * 86400000) return [];
+    const body = lines.slice(i+1,positions[p+1]).filter(line => !/^created by\b|^\d+$|^(interested|going|copy link|event details|share|more)$/i.test(line));
+    const [title,...rest] = body;
+    const venue = rest.at(-1);
+    const format = /\b(?:EDH|Commander)\b/i.test(body.join(' ')) ? 'Commander' :
+      /\bprerelease\b/i.test(body.join(' ')) ? 'Sealed' : /\bdraft\b/i.test(body.join(' ')) ? 'Draft' : null;
+    const start = time(h[4]);
+    return title && venue && rest.length >= 2 && start && format ? [{
+      kind:'dated', date:date.toISOString().slice(0,10), start, title, venue, format
+    }] : [];
+  });
+}
+
+export function collectDiscordCalendar(events, now = new Date().toISOString()) {
+  const proposals = new Map();
+  for (const result of events) {
+    if (result.entityType !== 'community' || !result.entityId || result.externalDiscordStateChanged !== false ||
+        result.prohibitedSuccessfulResponses?.length) continue;
+    const base = {community:result.entityId, name:result.serverName, source_id:result.profileSourceId, rowId:result.rowId};
+    if (result.routeState === 'ui_native_events_detail_read_verified') {
+      const guild = result.channelUrl?.match(/\/channels\/(\d+)\//)?.[1];
+      if (!guild) continue;
+      for (const plan of parseDiscordEventDialog(result.calendarDialog, now)) {
+        const id = [guild,plan.date,plan.start,plan.title].join(':');
+        proposals.set(id,{...base,url:'https://discord.com/channels/'+guild,evidence_id:id,plan});
+      }
+    } else if (result.routeState === 'ui_native_read_verified') {
+      const paths = [{href:new URL(result.channelUrl).pathname, findingCandidates:result.findingCandidates}, ...(result.discovery?.reads || [])];
+      for (const {href,findingCandidates} of paths) {
+        if (!/^\/channels\/\d+\/\d+$/.test(href)) continue;
+        for (const candidate of findingCandidates || []) {
+          if (!/^\d+$/.test(candidate.messageId || '') || !candidate.timestamp) continue;
+          const plan = parseDiscordPlayMessage(candidate);
+          if (!plan) continue;
+          const id = candidate.messageId;
+          proposals.set(id,{...base,url:'https://discord.com'+href+'/'+id,evidence_id:id,plan});
+        }
+      }
+    }
+  }
+  const order = {dated:0,weekly:1,locations:2};
+  return [...proposals.values()].sort((a,b) => order[a.plan.kind]-order[b.plan.kind]);
+}
+
+export function deliverDiscordCalendar(packets, publish) {
+  const result = {attempted:packets.length,saved:0,review:0,expired:0,failed:0,failures:[]};
+  for (const item of packets) {
+    try {
+      const outcome = publish(item);
+      if (!['saved','review','expired'].includes(outcome)) throw new Error('Unconfirmed acceptance');
+      result[outcome]++;
+    } catch {
+      result.failed++;
+      result.failures.push({rowId:item.rowId,evidenceId:item.evidence_id,reason:'Calendar write not confirmed; recheck this source before advancing its cursor.'});
+    }
+  }
+  return result;
+}

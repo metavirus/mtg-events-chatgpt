@@ -110,7 +110,7 @@ async function main() {
   try {
     const page = await browser.newPage({
       viewport: { width: 1400, height: 950 },
-      ...(['today-ongoing-commander', 'today-saved-store-grade'].includes(scenario) ? { timezoneId: 'America/Los_Angeles' } : {}),
+      ...(['today-ongoing-commander', 'today-saved-store-grade', 'discord-source-calendar'].includes(scenario) ? { timezoneId: 'America/Los_Angeles' } : {}),
       ...(offlineSmoke ? { serviceWorkers: 'block' } : {}),
     });
     if (offlineSmoke) {
@@ -161,6 +161,35 @@ async function main() {
         throw new Error('App shell reported a JavaScript error');
       }
       pass('local app shell and script loaded with outbound requests blocked');
+    } else if (scenario === 'discord-source-calendar') {
+      await page.clock.setFixedTime(new Date('2026-12-07T17:00:00-08:00'));
+      await page.goto(target,{waitUntil:'domcontentloaded'});
+      const eventId='legendary-creature-club-ingest-b987c06770b0bd17-official-lcc-elder-dragon-hot-dog-2026-12-07';
+      await page.waitForFunction(id => typeof DATA !== 'undefined' && DATA.events.some(event => event.id === id),eventId);
+      await page.evaluate(() => navigate('today'));
+      const card = page.locator('.today-quick-event').filter({has:page.locator(`[data-event-id="${eventId}"]`)});
+      for (const width of [1400,390]) {
+        await page.setViewportSize({width,height:844});
+        if (!await card.isVisible()) throw new Error('LCC event is not visible on Today');
+        assertText(await card.innerText(),"Joe Jost's",'Discord-confirmed venue');
+        const href=await card.getByRole('link',{name:'Directions'}).getAttribute('href');
+        assertText(decodeURIComponent(href),"Joe Jost's, Long Beach, CA",'directions destination');
+      }
+      const overnight = await page.evaluate(() => {
+        const id='mtg-oc-weekend-saturday-commander', day=parseDate('2026-12-05');
+        const series=DATA.events.find(e => e.id===id);
+        if (!series) return false;
+        DATA.events.push(mapEventOccurrence({id:'fixture-confirmed-saturday',series_id:id,occurrence_date:'2026-12-05',
+          start_time:'19:00:00',end_time:'00:00:00',details:'Confirmed location: Joyful Toad TCG, Anaheim\nVenue confirmed in Discord.',
+          evidence_state:'single_source',occurrence_status:'confirmed'},
+        {id,community_id:'mtg-oc',title:series.title,format:'Commander',event_status:'active'},new Map(),new Map()));
+        const events=buildOccurrences(startOfDay(day),endOfDay(day),false).filter(event=>event.seriesId===id);
+        if(events.length!==1 || events[0].occurrenceStatus!=='confirmed' || events[0].physicalLocation!=='Joyful Toad TCG, Anaheim') return false;
+        const [start,end]=new URL(googleCalendarUrl(events[0],null,day)).searchParams.get('dates').split('/');
+        return start==='20261206T030000Z' && end==='20261206T080000Z';
+      });
+      if(!overnight) throw new Error('Confirmed weekend venue did not replace its projection or keep midnight end');
+      pass('Live LCC event and directions on desktop and phone; MTG OC date-specific confirmation replaces the projection and preserves midnight');
     } else if (scenario === 'today-saved-store-grade') {
       await page.clock.setFixedTime(new Date('2026-11-28T17:35:00-08:00'));
       await page.goto(target, {waitUntil:'domcontentloaded'});

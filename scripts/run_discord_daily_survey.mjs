@@ -5,6 +5,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { classifyDiscordFindings, conciseDiscordFinding } from './lib/discord_finding_classifier.mjs';
 import { countDiscordDiagnosticMatches } from './lib/discord_route_discovery.mjs';
+import { collectDiscordCalendar, deliverDiscordCalendar, parseDiscordEventDialog } from './lib/discord_calendar.mjs';
 
 const ROOT = process.cwd();
 const LOG_DIR = path.join(ROOT, 'work', 'discord-daily-survey', 'logs');
@@ -304,7 +305,7 @@ function runHarnessAttempt(row, args) {
   const result = run('node', [
     'scripts/discord_readonly_ui_native_test.mjs',
     row.channel_url,
-    'content',
+    args.eventsMode ? 'events' : 'content',
     uiServerLabelFor(row),
     folderNameFor(row),
     row.channel_name,
@@ -359,6 +360,15 @@ function runHarnessAttempt(row, args) {
     };
   }
   const harness = parseHarnessJson(result.stdout);
+  if (args.eventsMode) {
+    return {
+      rowId: row.id, channelUrl: row.channel_url, entityType: row.entity_type, entityId: row.entity_id,
+      profileSourceId: row.profile_source_id, serverName: row.server_name,
+      routeState: harness.routeState, externalDiscordStateChanged: harness.externalDiscordStateChanged,
+      prohibitedSuccessfulResponses: harness.prohibitedSuccessfulResponses,
+      calendarDialog: harness.discordEventsWindow?.rootRole === 'dialog' ? harness.discordEventsWindow.text : null
+    };
+  }
   return classifyHarness(row, harness);
 }
 
@@ -416,6 +426,7 @@ function classifyHarness(row, harness) {
     profileSourceId: row.profile_source_id || null,
     channelSourceId: row.channel_source_id || null,
     channelName: row.channel_name,
+    channelUrl: row.channel_url,
     serverName: row.server_name,
     status: harness.status,
     outcome,
@@ -431,6 +442,7 @@ function classifyHarness(row, harness) {
     materialFindingCandidates: materialCandidates,
     observedDiagnosticMatches: harness.observedDiagnosticMatches || 0,
     discovery: harness.discovery || null,
+    eventsPanelVisible: harness.discordEventsSurface?.visible === true,
     externalDiscordStateChanged: harness.externalDiscordStateChanged,
     prohibitedSuccessfulResponses: harness.prohibitedSuccessfulResponses || [],
     logPath: harness.logPath
@@ -657,6 +669,7 @@ function deriveOverallOutcome(runLog) {
   const blocked = (runLog.results || []).filter(result => result.outcome === 'blocked_repair').length;
   if (blocked && blocked === runLog.results.length) return 'failed';
   if (blocked || runLog.results?.some((result) => result.historyGap || result.discovery?.unverifiedRoutes)) return 'partial_success';
+  if (runLog.calendarWrite?.failed || runLog.calendarPanelFailures) return 'partial_success';
   if (runLog.surfaceCheckWrite?.status === 'partial_success' || runLog.watchlistWrite?.status === 'partial_success') {
     return 'partial_success';
   }
@@ -679,6 +692,10 @@ function publicRunSummary(runLog) {
     watchlistWriteSucceeded: runLog.watchlistWrite?.succeeded || 0,
     watchlistWriteFailed: failedWatchlistWrites,
     failedWriteCount: failedSurfaceWrites + failedWatchlistWrites,
+    calendar: {candidates:runLog.calendarPackets?.length || 0, panelFailures:runLog.calendarPanelFailures || 0,
+      attempted:runLog.calendarWrite?.attempted || 0, saved:runLog.calendarWrite?.saved || 0,
+      review:runLog.calendarWrite?.review || 0, failed:runLog.calendarWrite?.failed || 0,
+      failures:(runLog.calendarWrite?.failures || []).map(({rowId,reason}) => ({rowId,reason}))},
     discovery: runLog.discoverySummary,
     finishedAt: runLog.finishedAt
   };
@@ -893,7 +910,29 @@ async function main() {
       };
     }
 
+    const panelResults = [];
+    const checkedGuilds = new Set();
+    for (const result of safeResults) {
+      if (result.entityType !== 'community' || !result.eventsPanelVisible) continue;
+      const row = selected.find(item => item.id === result.rowId);
+      const guild = row?.channel_url.match(EXACT_CHANNEL_URL)?.[1];
+      if (!guild || checkedGuilds.has(guild)) continue;
+      checkedGuilds.add(guild);
+      panelResults.push(runHarnessAttempt(row,{...args,eventsMode:true,discovery:null}));
+    }
+    runLog.calendarPanelFailures = panelResults.filter(item => !item.calendarDialog ||
+      (/\b(EDH|Commander|Magic|prerelease|draft)\b/i.test(item.calendarDialog) &&
+        !parseDiscordEventDialog(item.calendarDialog,new Date().toISOString()).length)).length;
+    runLog.calendarPackets = collectDiscordCalendar([...safeResults,...panelResults]);
+
     if (args.writeWatchlist && !args.dryRun && !args.planOnly) {
+      runLog.calendarWrite = deliverDiscordCalendar(runLog.calendarPackets, packet => {
+        const reply = run(PYTHON,['scripts/promote_discord_calendar.py'],{input:JSON.stringify(packet),timeout:WRITE_TIMEOUT_MS});
+        if (reply.status !== 0) throw new Error('Calendar operation failed');
+        return JSON.parse(reply.stdout).outcome;
+      });
+      const calendarFailures = new Set(runLog.calendarWrite.failures.map(item => item.rowId));
+      for (const result of runLog.results) if (calendarFailures.has(result.rowId)) result.historyGap = true;
       runLog.surfaceCheckWrite = await writeSurfaceChecks(runLog.results);
       try {
         runLog.watchlistWrite = await writeWatchlist(runLog.results);
