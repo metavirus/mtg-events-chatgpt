@@ -1,0 +1,14 @@
+[Unit]
+Description=PodHop verified owner actions
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/lib/podhop-owner-actions
+EnvironmentFile=%h/.config/podhop-owner-actions/worker.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=podhop-owner-actions-ledger
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ExecStart=/usr/bin/python3 scripts/drain_tandem_wpn_actions.py --scoped --send --state %S/podhop-owner-actions-ledger/delivery.json
