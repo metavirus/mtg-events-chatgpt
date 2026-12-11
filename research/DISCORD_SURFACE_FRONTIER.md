@@ -217,6 +217,18 @@ pattern. The GitHub runner has no such model route configured. Do not reuse
 another app's credentials, fall back to paid usage, or transmit private
 Discord evidence as part of the trial.
 
+The one-shot `scripts/discord_chatgpt_smoke.mjs` is ready for that granted
+worker. It sends only the two built-in fictional cases and requires a
+completed inference stream. Windows-to-Omniscience loopback reachability was
+tested with a temporary SSH forward; that did not perform OAuth or prove an
+enrolled worker. Once a PodHop profile exists, verify that purchased-credit
+use is off, select a model listed for that grant, and have the private worker
+inject `PODHOP_SIWC_ACCESS_TOKEN` and `PODHOP_SIWC_MODEL` into the process.
+Run `node scripts/discord_chatgpt_smoke.mjs --credits-off-verified`. Do not
+paste credentials into commands or logs. The
+[Sign in with ChatGPT inference guide](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+defines the transport. This probe makes no survey, database, or notice writes.
+
 Regression cases: LCC's December 7 Commander meetup at Joe Jost's, MTG OC's
 December 3 weekly schedule, and its December 4 two-night venue confirmation.
 Use `node --test scripts/test_discord_calendar.mjs` for the routing fixture and
