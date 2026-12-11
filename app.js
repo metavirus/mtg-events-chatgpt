@@ -2848,18 +2848,22 @@ function fitLabel(event) {
 function evidenceLabel(event) {
   const place = store(event.storeId);
   if (place?.lifecycleState === 'identity_blocked') return { label: 'Source-attributed · check first', tone: 'amber' };
-  if (event.occurrenceStatus === 'confirmed') return { label: 'Dated listing', tone: 'mint' };
+  if (isConfirmedEventDate(event)) return { label: 'Dated listing', tone: 'mint' };
+  if (event.occurrenceStatus === 'at_risk') return { label: 'Check before going', tone: 'amber' };
   if (event.confidence === 'high' && place?.researchStatus === 'partial') return { label: 'Supported routine', tone: 'sky' };
   if (place?.researchStatus === 'wizards-discovery') return { label: 'Discovery-level', tone: 'amber' };
   return { label: 'Expected routine', tone: 'amber' };
 }
 
+function isConfirmedEventDate(event) {
+  return event.occurrenceStatus === 'confirmed'
+    || (!event.occurrenceStatus && !event.recurrence && Boolean(event.date || event.startDate));
+}
+
 function isDatedCommunityEvent(event) {
   if (!event?.communityId) return false;
-  const isConfirmed = event.occurrenceStatus === 'confirmed'
-    || (!event.occurrenceStatus && !event.recurrence && Boolean(event.date || event.startDate));
   const hasUsableConfidence = event.confidence === 'high' || event.confidence === 'medium';
-  return isConfirmed && !!eventStartTime(event) && hasUsableConfidence;
+  return isConfirmedEventDate(event) && !!eventStartTime(event) && hasUsableConfidence;
 }
 
 function renderCalendar() {
@@ -5153,14 +5157,15 @@ function openDay(dayDate) {
 function eventFitExplanation(event, place) {
   if (isCompetitive(event)) return 'The wording suggests cEDH, optimized, or tournament-style play outside your usual Bracket 2/3 preference.';
   if (isHighPowerCommander(event)) return 'The wording suggests high-power or Bracket 4/5 Commander, so it belongs in the recoverable poor-fit bucket rather than competing with your usual casual Bracket 2/3 targets.';
-  if (/open play|drop.?in|casual/i.test(`${event.title} ${event.details}`)) return 'The casual/open wording aligns with your preferred play style; solo-arrival mechanics may still be unknown.';
+  if (/open play|drop.?in|casual/i.test(`${event.title} ${event.details}`)) return 'Listed as casual or open play.';
   if (isSpecial(event)) return 'This is the kind of infrequent limited or special event you asked to have highlighted.';
   if (!place && event.communityId) return 'This is a community-organized event relevant to your interests. Its practical fit depends on the specific gathering and physical location, not a store assessment.';
-  return `The listing is relevant, but its power expectations and social structure need interpretation. ${distanceLabel(place, true)} keeps distance in the practical calculation.`;
+  return '';
 }
 
 function evidenceExplanation(event, place) {
-  if (!event.recurrence && (event.date || event.startDate)) return 'A source names this specific date rather than only a recurring weekly pattern.';
+  if (isConfirmedEventDate(event)) return 'A source lists this specific date.';
+  if (event.occurrenceStatus === 'at_risk') return 'Check the source before heading out.';
   if (place?.researchStatus === 'partial' && event.confidence === 'high') return 'The routine is supported by a stronger store pass, but this displayed date is still projected from recurrence.';
   return 'This occurrence is generated from a recurring listing. Verify the source before a longer drive.';
 }
@@ -5882,8 +5887,8 @@ function artifactFactRows(facts = {}) {
 
 function sourceRow(item, prominent = false) {
   const contextLabel = item.sourceContextLabel || item.type || 'source';
-  const dateLabel = item.sourceDateLabel || `checked ${item.lastChecked || 'date unknown'}`;
-  const content = `<span class="source-icon">${sourceIcon(item.type)}</span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(contextLabel)} · ${escapeHtml(dateLabel)}</small></span><span>${item.url ? '↗' : '—'}</span>`;
+  const dateLabel = item.sourceDateLabel || (item.lastChecked ? `checked ${item.lastChecked}` : '');
+  const content = `<span class="source-icon">${sourceIcon(item.type)}</span><span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(contextLabel)}${dateLabel ? ` · ${escapeHtml(dateLabel)}` : ''}</small></span><span>${item.url ? '↗' : '—'}</span>`;
   if (!item.url) return `<div class="source-row ${prominent ? 'prominent' : ''} source-row-static">${content}</div>`;
   return `<a class="source-row ${prominent ? 'prominent' : ''}" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">${content}</a>`;
 }
