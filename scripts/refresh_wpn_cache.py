@@ -241,24 +241,18 @@ def event_rule_flags(event: dict) -> dict:
 
 def source_hint_keys(
     org_id: str, title_key: str, schedule: dict, template_id=None,
-    format_name=None, team_size=None, rule_flags=None,
+    format_name=None, team_size=None,
 ) -> dict:
     weekday = schedule.get("localWeekday") or "unknown-day"
     local_time = (schedule.get("localStartTime") or "unknown-time")[:5]
     format_key = normalized_title_key(format_name) or "unknown-format"
     team_key = f"team-{team_size}" if team_size is not None else "team-unknown"
-    rule_flags = rule_flags or {}
-    proxy_key = (
-        "no-proxy" if rule_flags.get("explicitNoProxy")
-        else "proxy-allowed" if rule_flags.get("explicitProxyAllowed")
-        else "proxy-unspecified"
-    )
     result = {
         "sourceVenueTitleKey": f"wpn:{org_id}:{title_key}",
         "sourceScheduleLaneKey": f"wpn:{org_id}:{weekday.casefold()}:{local_time}",
         "sourceSeriesHintKey": (
             f"wpn:{org_id}:{title_key}:{weekday.casefold()}:{local_time}:"
-            f"{format_key}:{team_key}:{proxy_key}"
+            f"{format_key}:{team_key}"
         ),
     }
     result["sourceTemplateHintKey"] = (
@@ -523,7 +517,7 @@ def enrich_snapshot(
             **schedule,
             **source_hint_keys(
                 org_id or "unknown", title_key, schedule, event.get("eventTemplateId"),
-                event_format.get("name"), event.get("requiredTeamSize"), rule_flags,
+                event_format.get("name"), event.get("requiredTeamSize"),
             ),
             **event_promotion_state(event, org.get("venueMatchStatus", "unmatched"), retrieved_at),
             "fieldPresence": event_field_presence(event),

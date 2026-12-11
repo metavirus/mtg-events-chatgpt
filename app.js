@@ -1717,8 +1717,8 @@ function eventSourceDisplay(baseSource, event) {
       ? `${baseSource.type || 'source'} series evidence`
       : baseSource.type || 'source';
   const dateLabel = event?.lastVerified
-    ? `observed ${formatFreshnessDate(event.lastVerified)}`
-    : `checked ${baseSource.lastChecked || 'date unknown'}`;
+    ? `series checked ${formatFreshnessDate(event.lastVerified)}`
+    : baseSource.lastChecked ? `source checked ${baseSource.lastChecked}` : '';
   return {
     ...baseSource,
     url: event?.sourceUrl || baseSource.url,
@@ -1730,7 +1730,7 @@ function eventSourceDisplay(baseSource, event) {
 function resolvedEventSourceContext(event, occurrenceDate) {
   if (!event) return { baseSource: null, eventRef: event };
   const targetDateKey = occurrenceDate ? dateKey(occurrenceDate) : '';
-  const siblingEvents = DATA.events.filter((item) => item.seriesId === event.seriesId);
+  const siblingEvents = event.seriesId ? DATA.events.filter((item) => item.seriesId === event.seriesId) : [];
   const candidates = [event, ...siblingEvents.filter((item) => item.id !== event.id)];
   const ranked = candidates
     .map((item) => {
@@ -1745,6 +1745,10 @@ function resolvedEventSourceContext(event, occurrenceDate) {
         datedOccurrence: Boolean(item.date || item.occurrenceDate)
       };
     })
+    .filter((entry) => entry.item === event || entry.sameDate || (
+      entry.item.sourceLinkScope === 'series'
+      && !/locator\.wizards\.com\/event\//i.test(entry.item.sourceUrl || entry.baseSource?.url || '')
+    ))
     .sort((a, b) =>
       Number(b.sameDate) - Number(a.sameDate)
       || Number(b.directScope) - Number(a.directScope)
@@ -1757,9 +1761,9 @@ function resolvedEventSourceContext(event, occurrenceDate) {
     eventRef: {
       ...event,
       sourceId: selected.candidateSourceId,
-      sourceUrl: selected.item.sourceUrl || event.sourceUrl || '',
-      sourceLinkScope: selected.item.sourceLinkScope || event.sourceLinkScope || '',
-      lastVerified: selected.item.lastVerified || event.lastVerified || ''
+      sourceUrl: selected.item.sourceUrl || '',
+      sourceLinkScope: selected.item.sourceLinkScope || '',
+      lastVerified: selected.item.lastVerified || ''
     }
   };
 }
@@ -2825,7 +2829,6 @@ function fitScore(event) {
   if (event.bracket === '2') score += 5;
   if (isCompetitive(event)) score -= 30;
   if (isHighPowerCommander(event)) score -= 28;
-  if (hasExplicitNoProxy(event)) score -= 24;
   if (isPrereleaseOrSealed(event)) score += 14;
   return Math.max(0, Math.min(100, Math.round(score)));
 }
@@ -2835,7 +2838,6 @@ function fitLabel(event) {
   if (place?.lifecycleState === 'identity_blocked') return { label: 'Identity unresolved · check first', tone: 'amber' };
   if (isDatedCommunityEvent(event)) return { label: 'Community event', tone: 'mint' };
   const score = fitScore(event);
-  if (hasExplicitNoProxy(event)) return { label: 'Poor fit · no proxy', tone: 'coral' };
   if (isCompetitive(event)) return { label: 'Competitive lane', tone: 'coral' };
   if (isHighPowerCommander(event)) return { label: 'Poor fit · high power', tone: 'coral' };
   if (score >= 78) return { label: 'Strong fit', tone: 'mint' };
@@ -2854,7 +2856,8 @@ function evidenceLabel(event) {
 
 function isDatedCommunityEvent(event) {
   if (!event?.communityId) return false;
-  const isConfirmed = event.occurrenceStatus === 'confirmed' || !!event.date || !!event.startDate;
+  const isConfirmed = event.occurrenceStatus === 'confirmed'
+    || (!event.occurrenceStatus && !event.recurrence && Boolean(event.date || event.startDate));
   const hasUsableConfidence = event.confidence === 'high' || event.confidence === 'medium';
   return isConfirmed && !!eventStartTime(event) && hasUsableConfidence;
 }
@@ -3235,7 +3238,7 @@ function compareFocusedTodayLeads(a, b, now) {
 
 function rankedTodayLeads(events, { focusedToday = false, now = new Date() } = {}) {
   if (focusedToday) return [...events]
-    .filter(event => !isEventHidden(event) && !isCompetitive(event) && !isHighPowerCommander(event) && !hasExplicitNoProxy(event))
+    .filter(event => !isEventHidden(event) && !isCompetitive(event) && !isHighPowerCommander(event))
     .sort((a, b) => Number(eventFavoriteTier(b) === 2) - Number(eventFavoriteTier(a) === 2) || compareFocusedTodayLeads(a, b, now));
   return [...events]
     .filter((event) => !isEventHidden(event) && !isCompetitive(event) && eventPlanningGroup(event) !== 'hidden')
@@ -3352,7 +3355,7 @@ function eventCard(event, compact = false, options = {}) {
     <div class="event-main">
       <div class="event-topline"><span class="format-mark ${formatClass(event)}">${formatShort(event)}</span><h3>${escapeHtml(event.title)}</h3></div>
       <div class="event-attribution">${organizer ? `<button class="place-inline" data-community-id="${escapeHtml(organizer.id)}">Organized by ${escapeHtml(organizer.name)}</button><span>·</span>` : ''}${place ? `<button class="place-inline" data-place-id="${escapeHtml(place.id)}" data-place-mode="drawer">At ${escapeHtml(place.name)} <span>· ${distanceLabel(place)}</span></button>` : `<span>At ${escapeHtml(hostLabel)}</span>`}</div>
-      <div class="event-chips">${communityChip}${limitedChip}<span class="status-chip ${fit.tone}">${fit.label}</span><span class="status-chip ${evidence.tone}">${evidence.label}</span><span class="meta-chip">${fee}</span>${event.bracket && event.bracket !== 'unspecified' ? `<span class="meta-chip">Bracket ${escapeHtml(event.bracket)}</span>` : '<span class="meta-chip muted-chip">Bracket unknown</span>'}</div>
+      <div class="event-chips">${communityChip}${limitedChip}<span class="status-chip ${fit.tone}">${fit.label}</span><span class="status-chip ${evidence.tone}">${evidence.label}</span><span class="meta-chip">${fee}</span>${event.bracket && event.bracket !== 'unspecified' ? `<span class="meta-chip">Bracket ${escapeHtml(event.bracket)}</span>` : ''}</div>
       <p>${escapeHtml(truncate(meaningfulEventDetails(event), 175))}</p>
     </div>
     <div class="event-actions"><div class="event-preference-actions"><button class="heart-button ${isFavorite ? 'active' : ''}" data-favorite="${favoriteKey}" aria-label="${isFavorite ? 'Remove from' : 'Add to'} favorites" title="Favorite series">${heartIcon()}</button><button class="visibility-button ${isHidden ? 'active' : ''}" data-action="toggle-event-hidden" data-event-id="${escapeHtml(event.id)}" aria-label="${isHidden ? 'Show event normally' : 'Hide event for now'}" title="${isHidden ? 'Show normally' : 'Hide for now'}">${eyeClosedIcon()}</button><button class="thumb-button ${state.personal.ratings[favoriteKey] === 1 ? 'active' : ''}" data-action="toggle-event-dislike" data-event-id="${escapeHtml(event.id)}" aria-label="${state.personal.ratings[favoriteKey] === 1 ? 'Remove event dislike' : 'Dislike event series'}" title="${state.personal.ratings[favoriteKey] === 1 ? 'Remove dislike' : 'Not for me'}">${thumbDownIcon()}</button></div><span class="open-cue">Open details →</span></div>
@@ -3371,7 +3374,6 @@ function compactEventCue(event, fit, evidence) {
   if (isPrereleaseOrSealed(event)) return { label: /prerelease/i.test(`${event.title} ${event.eventType}`) ? 'Prerelease' : 'Limited', className: 'cue-limited' };
   if (state.personal.hidden[eventPreferenceKey(event)]) return { label: 'Hidden', className: 'cue-hidden' };
   if (isEventDisliked(event)) return { label: 'Not for me', className: 'cue-hidden' };
-  if (hasExplicitNoProxy(event)) return { label: 'No proxy', className: 'cue-hidden' };
   if (isHighPowerCommander(event)) return { label: 'High power', className: 'cue-hidden' };
   if (isCompetitive(event)) return { label: 'Check first', className: 'cue-caution' };
   if (fit.tone === 'mint') return { label: 'Best fit', className: 'cue-best' };
@@ -3397,16 +3399,11 @@ function formatShort(event) {
   return 'MTG';
 }
 
-function hasExplicitNoProxy(event) {
-  const place = store(event.storeId);
-  return /no prox(?:y|ies)/i.test(`${event.title || ''} ${event.details || ''} ${place?.assessmentNotes || ''}`);
-}
-
 function eventPlanningGroup(event) {
   const place = store(event.storeId);
   const placeHidden = !!state.personal.hidden[`place:${event.storeId}`];
   const eventHidden = !!state.personal.hidden[eventPreferenceKey(event)];
-  if (eventHidden || isEventDisliked(event) || placeHidden || hasExplicitNoProxy(event) || isCompetitive(event) || isHighPowerCommander(event)) return 'hidden';
+  if (eventHidden || isEventDisliked(event) || placeHidden || isCompetitive(event) || isHighPowerCommander(event)) return 'hidden';
   if (place?.lifecycleState === 'identity_blocked') return 'verify';
   if (isPrereleaseOrSealed(event)) return 'limited';
   const fit = fitLabel(event);
@@ -5136,11 +5133,10 @@ function openEvent(id, occurrenceDate) {
     : `<span class="drawer-place-link static">At ${escapeHtml(hostLabel)}</span>`;
   const destination = place?.address || event.physicalLocation || '';
   openDrawer(`<div class="drawer-kicker"><span class="format-mark ${formatClass(event)}">${formatShort(event)}</span>${organizer ? '<span class="status-chip sky">Community meetup</span>' : ''}<span class="status-chip ${fit.tone}">${fit.label}</span><span class="status-chip ${evidence.tone}">${evidence.label}</span>${hidden ? '<span class="status-chip coral">Hidden by you</span>' : ''}${disliked ? '<span class="status-chip coral">Not for you</span>' : ''}<span class="drawer-preference-actions"><button class="heart-button ${favorite ? 'active' : ''}" data-favorite="${personalKey}" aria-label="${favorite ? 'Unfollow event series' : 'Follow event series'}" title="${favorite ? 'Following series' : 'Follow series'}">${heartIcon()}</button><button class="visibility-button ${hidden ? 'active' : ''}" data-action="toggle-event-hidden" data-event-id="${event.id}" aria-label="${hidden ? 'Show event normally' : 'Hide event for now'}" title="${hidden ? 'Show normally' : 'Hide for now'}">${eyeClosedIcon()}</button><button class="thumb-button ${disliked ? 'active' : ''}" data-action="toggle-event-dislike" data-event-id="${event.id}" aria-label="${disliked ? 'Remove event dislike' : 'Dislike event series'}" title="${disliked ? 'Remove dislike' : 'Not for me'}">${thumbDownIcon()}</button></span></div><h1 id="drawerTitle">${escapeHtml(event.title)}</h1>${organizer ? `<button class="drawer-place-link" data-community-id="${escapeHtml(organizer.id)}">Organized by ${escapeHtml(organizer.name)} →</button><span class="drawer-attribution-separator"> · </span>` : ''}${hostAttribution}
-    <div class="event-hero-meta"><div><span>Date</span><strong>${occurrence.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</strong></div><div><span>Time</span><strong>${escapeHtml(eventTimeLabel(event))}</strong></div><div><span>Entry</span><strong>${event.entryFee == null ? 'Unknown' : Number(event.entryFee) === 0 ? 'Free' : `$${event.entryFee}`}</strong></div><div><span>Power</span><strong>${event.bracket && event.bracket !== 'unspecified' ? `Bracket ${event.bracket}` : 'Not stated'}</strong></div></div>
+    <div class="event-hero-meta"><div><span>Date</span><strong>${occurrence.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</strong></div><div><span>Time</span><strong>${escapeHtml(eventTimeLabel(event))}</strong></div><div><span>Entry</span><strong>${event.entryFee == null ? 'Unknown' : Number(event.entryFee) === 0 ? 'Free' : `$${event.entryFee}`}</strong></div>${event.bracket && event.bracket !== 'unspecified' ? `<div><span>Power</span><strong>Bracket ${escapeHtml(event.bracket)}</strong></div>` : ''}</div>
     <div class="drawer-action-grid"><a class="soft-button calendar-action" href="${calendarUrl}" target="_blank" rel="noreferrer" aria-label="Add to Google Calendar" title="Add to Google Calendar">${calendarPlusIcon()}</a>${destination ? `<a class="soft-button" href="${mapsUrl({ address: destination })}" target="_blank" rel="noreferrer">Directions ↗</a>` : ''}<button class="soft-button ${interested ? 'active' : ''}" data-interested="${event.id}:${dateKey(occurrence)}">${interested ? '✓ Interested' : '+ Interested'}</button></div>
     <section class="drawer-section"><p class="eyebrow">Source description</p><h2>What’s happening</h2><p>${escapeHtml(details)}</p></section>
     <section class="drawer-section"><p class="eyebrow">Analyst read</p><h2>How to interpret it</h2><div class="interpretation-grid"><div><span class="interpret-icon ${fit.tone}">●</span><p><strong>${fit.label}</strong><br>${eventFitExplanation(event, place)}</p></div><div><span class="interpret-icon ${evidence.tone}">●</span><p><strong>${evidence.label}</strong><br>${evidenceExplanation(event, place)}</p></div>${place?.lifecycleState === 'identity_blocked' ? '<div><span class="interpret-icon amber">!</span><p><strong>Identity unresolved</strong><br>The event has an attached source, but the venue or branch identity remains unresolved. Check the source before relying on it.</p></div>' : ''}${isCompetitive(event) ? '<div><span class="interpret-icon coral">!</span><p><strong>Competitive signal</strong><br>This belongs in the complete catalog but is deprioritized from your casual default view.</p></div>' : ''}</div></section>
-    <section class="drawer-section"><p class="eyebrow">Before you go</p><h2>Practical check</h2><div class="before-grid"><div><span>Location</span><strong>${escapeHtml(hostLabel)}</strong></div><div><span>Added to catalog</span><strong>${escapeHtml(event.createdAt ? formatFreshnessDate(event.createdAt) : 'Unknown')}</strong></div><div><span>Last verified</span><strong>${escapeHtml(event.lastVerified)}</strong></div><div><span>Pod formation</span><strong>${/pair|random pod/i.test(event.details) ? 'Structured signal found' : 'Not stated'}</strong></div><div><span>Proxy policy</span><strong>${/no prox/i.test(event.details) ? 'No proxies stated' : /prox/i.test(event.details) ? 'Policy mentioned' : 'Not stated'}</strong></div></div></section>
     <section class="drawer-section"><p class="eyebrow">Evidence</p><h2>Source trail</h2>${retainedEvidence}${src ? sourceRow(src, true) : '<p class="muted-copy">No normalized source link is attached yet.</p>'}</section>
     <section class="drawer-section"><p class="eyebrow">Your private note</p><h2>Note on this series</h2>${noteComposer(personalKey, 'What should future-you remember about this event?')}</section>`);
 }

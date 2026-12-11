@@ -596,10 +596,13 @@ target up front so Updates can navigate without guessing from prose.
 WPN/EventLink is usually enough to capture a current event when the venue name
 and address are attributable to a known venue closely enough for this personal
 planning app. Store-controlled website weirdness, weak venue confidence, bad
-personal fit, no-proxy, high-power, or competitive posture should normally
+personal fit, high-power, or competitive posture should normally
 become confidence, check-first caveats, ranking/filtering, Places cautions, or
 event annotations. Do not silently omit source-supported current event rows
 merely because the venue is messy or a poor recommendation.
+Explicit proxy rules are optional source details, never a promotion or
+presentation gate. Source silence about proxy rules, brackets, or pod logistics
+does not require review.
 
 Omit event rows only when they are stale/past, duplicate, out of scope,
 genuinely unattributable, or identity-unsafe enough that they could point to the

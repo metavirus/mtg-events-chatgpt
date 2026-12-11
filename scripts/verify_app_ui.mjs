@@ -343,6 +343,33 @@ async function main() {
       if (!(here.eventFit > nearby.eventFit && nearby.eventFit > far.eventFit && here.placeFit > nearby.placeFit && nearby.placeFit > far.placeFit)) throw new Error('Known distance stopped influencing fit');
       if (scores.nearest.join(',') !== 'test-zero-dist,test-near-dist,test-far-dist,test-unknown-dist') throw new Error('Nearest sort confused unknown distance with nearby');
       pass('Unknown distance incurs no penalty and still sorts after known distances when sorting by nearest');
+    } else if (scenario === 'event-optional-metadata') {
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.stores.length > 0 && DATA.sources.length > 0);
+      const result = await page.evaluate(() => {
+        const place = DATA.stores.find(p => p.lifecycleState !== 'identity_blocked' && !state.personal.hidden[`place:${p.id}`]);
+        const listing = {id:'audit-fixture-one', seriesId:'audit-fixture-series', storeId:place.id, title:'Casual Commander', format:'Commander', details:'', date:'2026-12-18', startTime:'18:00', confidence:'medium', occurrenceStatus:'confirmed'};
+        const withPolicy = {...listing, details:'No proxies allowed'};
+        const withOldCaution = fitScore(listing);
+        place.assessmentNotes = 'Old venue note: no proxies';
+        const sourceItem = DATA.sources[0];
+        const sibling = {...listing, id:'audit-fixture-two', date:'2026-12-25', sourceId:sourceItem.id, sourceUrl:'https://locator.wizards.com/event/other-date', sourceLinkScope:'occurrence', lastVerified:'2026-12-24'};
+        DATA.events.push(sibling);
+        const date = parseDate(listing.date);
+        const crossDate = resolvedEventSourceContext(listing,date);
+        sibling.sourceUrl = 'https://example.com/weekly-calendar';
+        sibling.sourceLinkScope = 'series';
+        const series = resolvedEventSourceContext(listing,date);
+        return {
+          stableFit: fitScore(withPolicy) === withOldCaution && fitScore(listing) === withOldCaution,
+          visible: eventPlanningGroup(withPolicy) !== 'hidden',
+          crossDate: Boolean(crossDate.baseSource || crossDate.eventRef.lastVerified),
+          series: series.eventRef.sourceUrl,
+          projectedSoldAsConfirmed: isDatedCommunityEvent({...listing, communityId:'test', occurrenceStatus:'projected'})
+        };
+      });
+      if (!result.stableFit || !result.visible || result.crossDate || result.series !== 'https://example.com/weekly-calendar' || result.projectedSoldAsConfirmed) throw new Error(JSON.stringify(result));
+      pass('Proxy policy stays informational and each date keeps its own source evidence');
     } else if (scenario === 'today-curation') {
       await page.clock.setFixedTime(new Date('2026-11-10T08:00:00-08:00'));
       await page.goto(target, {waitUntil:'domcontentloaded'});

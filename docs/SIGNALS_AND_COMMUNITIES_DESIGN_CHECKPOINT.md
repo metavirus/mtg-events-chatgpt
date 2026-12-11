@@ -99,13 +99,10 @@ changed hours, deadlines, capacity, strong new opportunities, direct mentions,
 or user-judgment items that affect near-term planning.
 
 Negative fit signals usually belong in ranking, filtering, Places cautions, or
-event annotations rather than prominent Signals cards. A no-proxy or competitive
-signal should normally suppress, downrank, hide, or annotate the affected event
-according to personal preferences. It should appear in Signals only when it
-changes something important or requires a decision, such as a favorite event
-gaining a new disqualifier, a nearby store changing proxy policy, or a previously
-proxy-friendly event becoming no-proxy. Routine known negatives should not
-occupy prominent Signals real estate.
+event annotations rather than prominent Signals cards. Competitive signals can
+affect ranking according to personal preferences. Proxy policy is source
+metadata only. Surface changes that alter plans, such as a cancellation or
+venue move for a saved event.
 
 Expected lifecycle states include:
 

@@ -40,7 +40,7 @@ latest suitable Supabase export is the chosen validation basis.
 
 Event existence and venue recommendation are separate judgments. A current
 WPN/EventLink event with a safe venue-name/address match should ordinarily be
-cataloged. Venue messiness, low confidence, bad fit, no-proxy, or high power
+cataloged. Venue messiness, low confidence, bad fit, or high power
 belongs in metadata, ranking, cautions, and default visibility—not silent
 omission. `research/SOURCE_SOP.md` is the canonical rule.
 
