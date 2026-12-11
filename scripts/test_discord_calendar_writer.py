@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from promote_discord_calendar import promote
+from promote_discord_calendar import build_writes, promote
 from supabase_typed_rpc import psql_rows_or_raise, run_psql
 
 URL = os.environ['DISCORD_CALENDAR_TEST_DATABASE']
@@ -33,6 +33,8 @@ create unique index event_sources_series_unique on event_sources(source_id,serie
 create unique index event_sources_occurrence_unique on event_sources(source_id,occurrence_id) where occurrence_id is not null;
 insert into communities values ('legendary-creature-club'),('mtg-oc');
 insert into sources values ('lcc'),('mtg-oc');
+insert into communities values ('fixture-community');
+insert into sources values ('fixture-source');
 insert into venues values ('toad','Joyful Toad TCG','Anaheim'),('cut','Shuffle and Cut Games - Brea','Brea'),('chest','The Game Chest - Irvine','Irvine');
 insert into event_series(id,community_id,title,format) values ('lcc-card','legendary-creature-club','Elder Dragon Hot Dog @ Joe Jost''s','Commander');
 insert into event_occurrences(id,series_id,occurrence_date,start_time,details,occurrence_status) values ('lcc-monday','lcc-card','2026-12-07','18:00','Confirmed location: Joe Jost''s, Long Beach, CA','confirmed');
@@ -45,6 +47,13 @@ result = subprocess.run(['node','--test',str(Path(__file__).with_name('test_disc
 line = next(line.strip().removeprefix('# ') for line in (result.stderr+'\n'+result.stdout).splitlines()
             if line.strip().removeprefix('# ').startswith('[{"community":'))
 packets=json.loads(line)
+unspecified_line = next(line.strip().removeprefix('# ') for line in (result.stderr+'\n'+result.stdout).splitlines()
+                        if line.strip().removeprefix('# ').startswith('UNSPECIFIED_PACKET '))
+unspecified=json.loads(unspecified_line.removeprefix('UNSPECIFIED_PACKET '))
+[unknown_format_write]=build_writes(query,unspecified,date(2026,12,4))
+assert 'p_format := null,' in unknown_format_write.lower(),unknown_format_write
+assert "p_event_type := 'special'," in unknown_format_write,unknown_format_write
+assert "p_physical_location_text := 'Example Cafe'," in unknown_format_write,unknown_format_write
 for attempt in range(2):
     assert [promote(query,packet,date(2026,12,4)) for packet in packets]==['saved']*3
 rows=query("select (select count(*) from event_series where community_id='mtg-oc') as week_slots, (select count(*) from event_sources) as evidence_links, (select count(*) from event_occurrences) as dated;")
@@ -64,3 +73,4 @@ assert query("""select i.status,s.source_modality from coordination_items i join
     {'status':'ready_for_review','source_modality':'discord'}]
 print('PASS: both MTG OC plans persisted; two date-specific locations; LCC replay attaches without duplicating; all three identical replays are idempotent')
 print('PASS: unmatched venue is retained once for review and the next ordinary confirmation still succeeds')
+print('PASS: a Magic card with no named format prepares a special-event write with SQL NULL format')

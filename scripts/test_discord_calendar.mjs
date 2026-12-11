@@ -33,6 +33,33 @@ test('venue confirmation is dated from the original Pacific post, not the worker
   ]);
 });
 
+test('organizer card for a Magic one-off reaches the calendar with an unspecified format', () => {
+  const oneOff = `1 Event
+|
+Create Event
+Wed Dec 30th · 6:00 PM
+Created by Fixture Organizer
+5
+Holiday Magic Meetup
+Join us for games and a gift exchange.
+Example Cafe
+Copy Link
+Interested`;
+  const observation = {
+    entityType:'community',entityId:'fixture-community',profileSourceId:'fixture-source',rowId:'fixture-route',
+    serverName:'Fixture Guild',channelUrl:'https://discord.com/channels/123/456',
+    routeState:'ui_native_events_detail_read_verified',externalDiscordStateChanged:false,calendarDialog:oneOff
+  };
+  const [packet] = collectDiscordCalendar([observation],now);
+  assert.deepEqual(packet.plan,{kind:'dated',date:'2026-12-30',start:'18:00',title:'Holiday Magic Meetup',
+    venue:'Example Cafe',format:null});
+  assert.equal(collectDiscordCalendar([{...observation,calendarDialog:oneOff.replace('Magic Meetup','Cookie Exchange')
+    .replace('Example Cafe','Magic Cafe')}],now).length,0);
+  assert.equal(parseDiscordEventDialog(oneOff.replace('Created by Fixture Organizer\n',''),now).length,0);
+  assert.equal(parseDiscordEventDialog(oneOff.replace('Example Cafe\n',''),now).length,0);
+  if (process.env.DISCORD_CALENDAR_TEST_PACKETS === '1') process.stderr.write('UNSPECIFIED_PACKET '+JSON.stringify(packet)+'\n');
+});
+
 test('verified LCC card and both discovered messages reach the individual write path', () => {
   const [event] = parseDiscordEventDialog(card,now);
   assert.deepEqual(event, {kind:'dated',date:'2026-12-07',start:'18:00',title:"Elder Dragon Hot Dog @ Joe Jost's",venue:"Joe Jost's",format:'Commander'});

@@ -61,13 +61,19 @@ export function parseDiscordEventDialog(text, observedAt) {
     const date = [year,year+1].map(y => new Date(Date.UTC(y,month,+h[3])))
       .find(d => d.getUTCMonth() === month && DAY[d.getUTCDay()].slice(0,3) === h[1].toLowerCase() && d.toISOString().slice(0,10) >= observed);
     if (!date || +date - Date.parse(observed) > 366 * 86400000) return [];
-    const body = lines.slice(i+1,positions[p+1]).filter(line => !/^created by\b|^\d+$|^(interested|going|copy link|event details|share|more)$/i.test(line));
+    const cardLines = lines.slice(i+1,positions[p+1]);
+    const body = cardLines.filter(line => !/^created by\b|^\d+$|^(interested|going|copy link|event details|share|more)$/i.test(line));
     const [title,...rest] = body;
     const venue = rest.at(-1);
-    const format = /\b(?:EDH|Commander)\b/i.test(body.join(' ')) ? 'Commander' :
-      /\bprerelease\b/i.test(body.join(' ')) ? 'Sealed' : /\bdraft\b/i.test(body.join(' ')) ? 'Draft' : null;
+    const eventText = [title,...rest.slice(0,-1)].join(' ');
+    const format = /\b(?:EDH|Commander)\b/i.test(eventText) ? 'Commander' :
+      /\bprerelease\b/i.test(eventText) ? 'Sealed' : /\bdraft\b/i.test(eventText) ? 'Draft' : null;
+    // Organizer cards can explicitly be about Magic without naming a format.
+    // Do not infer Commander from the community or from the venue name.
+    const unspecifiedMagic = cardLines.some(line => /^created by\s+\S/i.test(line)) &&
+      /\b(?:Magic|MTG)\b/i.test(eventText);
     const start = time(h[4]);
-    return title && venue && rest.length >= 2 && start && format ? [{
+    return title && venue && rest.length >= 2 && start && (format || unspecifiedMagic) ? [{
       kind:'dated', date:date.toISOString().slice(0,10), start, title, venue, format
     }] : [];
   });
