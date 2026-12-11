@@ -267,12 +267,9 @@ reviewed.
 - Higher Commander entry fees can be a tertiary competitiveness signal because
   larger stakes may attract more competitive players. Fee alone never determines
   power level or fit.
-- The user relies on proxies in many decks. Ordinary Commander proxy acceptance
-  is expected unless a source says otherwise.
-- An explicit `no proxies` rule for Commander is a strong negative fit signal and
-  should materially lower event/store priority. Preserve the exact policy and
-  source.
-- Unknown proxy policy remains unknown; do not assume a prohibition.
+- Proxy policy is optional planning information. Preserve the exact policy
+  and source when stated; neither known nor missing policy affects event
+  eligibility, default visibility, rank, or store grade.
 - The user normally brings six to eight decks, mostly mid- to high-power within
   Bracket 3, plus a Bracket 2 deck for lower-power tables.
 

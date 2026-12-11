@@ -171,7 +171,7 @@ class WpnIngestAgentTests(unittest.TestCase):
         self.assertEqual(delta["templateHintClusterCount"], 1)
         self.assertEqual(delta["multiSessionTemplateHintClusterCount"], 1)
 
-    def test_material_variants_do_not_share_a_strict_series_hint(self) -> None:
+    def test_proxy_metadata_does_not_split_series_hints(self) -> None:
         base = {
             "organization": {"id": "123"}, "status": "SCHEDULED",
             "timeZone": "America/Los_Angeles", "title": "Weekly Commander",
@@ -189,8 +189,10 @@ class WpnIngestAgentTests(unittest.TestCase):
             {"123": [{"venue_id": "known-store", "venue_name": "Known Store"}]},
             "2026-08-01T16:00:00+00:00",
         )
-        self.assertNotEqual(result[0][0]["sourceSeriesHintKey"], result[0][1]["sourceSeriesHintKey"])
-        self.assertEqual(result[5]["seriesHintClusterCount"], 2)
+        self.assertEqual(result[0][0]["sourceSeriesHintKey"], result[0][1]["sourceSeriesHintKey"])
+        self.assertEqual(result[5]["seriesHintClusterCount"], 1)
+        self.assertFalse(result[0][0]["rulesFlags"]["explicitNoProxy"])
+        self.assertTrue(result[0][1]["rulesFlags"]["explicitNoProxy"])
 
 
 if __name__ == "__main__":

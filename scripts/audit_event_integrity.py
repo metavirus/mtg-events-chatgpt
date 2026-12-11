@@ -341,7 +341,7 @@ REVIEW_CHECKS = [
           and o.proxy_policy = 'prohibited';
         """,
         expected=None,
-        note="Canonical event truth remains; presentation may hide/deprioritize.",
+        note="Informational only; documented proxy rules do not change eligibility or rank.",
     ),
     CountCheck(
         "future_events_at_deprioritized_or_low_fit_venues",

@@ -303,7 +303,7 @@ The reconciler must not flood the user merely because it processed many rows:
 - **Signals:** only an independently actionable decision, deadline, cancellation,
   personal mention/invitation, or unusually valuable opportunity. Several
   occurrences supporting one decision strengthen one Signal.
-- **Hidden:** a thumbs-downed/hidden venue or explicit no-proxy event is still
+- **Hidden:** an event at a thumbs-downed/hidden venue is still
   ingested and then hidden by default. An explicit event-level favorite,
   interested, or show choice can override inherited hiding.
 - **Large deltas:** return a digest with expandable groups; never truncate
@@ -422,7 +422,7 @@ new social crawler:
 2. reconcile all eligible future observations set-wise;
 3. create exact event-specific provenance and durable WPN bindings;
 4. preserve existing canonical rows and avoid fuzzy merges;
-5. inherit personal/venue/no-proxy hiding without suppressing ingestion;
+5. inherit personal/venue hiding without suppressing ingestion;
 6. group presentation deltas and keep no-delta runs quiet;
 7. replay the same cache with zero duplicate effect;
 8. benchmark database work and return compact counts rather than row dumps.
@@ -567,7 +567,7 @@ One anomalous observation must not block safe events in the same run.
   presents the raw observation count as the number of new canonical series.
 - A valid event at a hidden venue is present canonically but absent from default
   planning surfaces.
-- An explicit no-proxy event is present canonically and hidden by rule.
+- Explicit and unstated proxy policy are both eligible for the calendar; preserve stated rules as evidence.
 - An event-level override restores visibility without changing source truth.
 - A community meetup hosted at a store is not mislabeled as official store
   programming.

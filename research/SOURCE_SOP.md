@@ -445,18 +445,11 @@ garnish.
 Treat ordinary source silence as neutral. Most stores will not publish bracket
 expectations, proxy policy, pod-formation mechanics, or instructions for solo
 arrivals. Their omission does not lower the fit grade, block a candidate
-decision, or justify endless follow-up. An affirmative welcoming, staff-pairing,
-proxy-friendly, or power-matching statement is a positive signal. An explicit
-restriction or hostile practice is a negative signal. Otherwise record the
-field as unstated and score the store from the evidence that actually exists.
-
-For this project, explicit `no proxy` emphasis is a major negative personal-fit
-signal. Preserve the event record if it is current and source-supported, but
-rank it as poor fit / hidden for the user's planning view rather than letting it
-compete with proxy-friendly or proxy-unstated Commander options. If a store's
-ordinary Commander posture appears to emphasize no-proxy play, propose a
-Places evaluation downgrade in the research write; do not silently compensate
-for it with generic MTG activity volume.
+decision, or justify follow-up by itself. Welcoming behavior, help finding a
+table, and a stated casual or competitive play style can inform fit. Proxy
+policy is informational even when explicit: preserve the source wording,
+but do not use it to split a series, block publication, hide or downrank an
+event, downgrade a venue, or create a review task.
 
 Confidence measures support for the judgment being made; it is not a checklist
 penalty for every fact a store could theoretically disclose. A store can earn a
@@ -714,7 +707,7 @@ Treat event existence and personal venue recommendation as separate judgments.
   they do not automatically block event capture.
 - A low-confidence or deprioritized venue may still have real events worth
   cataloging.
-- No-proxy, high-power, competitive, or otherwise poor-fit events should remain
+- High-power, competitive, or otherwise poor-fit events should remain
   in the catalog with accurate metadata and default downranking/hiding.
 - Omit an event only when it is past/stale, duplicate, out of scope, genuinely
   unattributable, or identity-unsafe enough that it could be attached to the
