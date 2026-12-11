@@ -365,10 +365,12 @@ async function main() {
           visible: eventPlanningGroup(withPolicy) !== 'hidden',
           crossDate: Boolean(crossDate.baseSource || crossDate.eventRef.lastVerified),
           series: series.eventRef.sourceUrl,
-          projectedSoldAsConfirmed: isDatedCommunityEvent({...listing, communityId:'test', occurrenceStatus:'projected'})
+          projectedSoldAsConfirmed: isDatedCommunityEvent({...listing, communityId:'test', occurrenceStatus:'projected'}),
+          atRiskLabel: evidenceLabel({...listing, occurrenceStatus:'at_risk'}).label,
+          projectedExplanation: evidenceExplanation({...listing, occurrenceStatus:'projected'}, place)
         };
       });
-      if (!result.stableFit || !result.visible || result.crossDate || result.series !== 'https://example.com/weekly-calendar' || result.projectedSoldAsConfirmed) throw new Error(JSON.stringify(result));
+      if (!result.stableFit || !result.visible || result.crossDate || result.series !== 'https://example.com/weekly-calendar' || result.projectedSoldAsConfirmed || result.atRiskLabel !== 'Check before going' || /specific date/.test(result.projectedExplanation)) throw new Error(JSON.stringify(result));
       pass('Proxy policy stays informational and each date keeps its own source evidence');
     } else if (scenario === 'today-curation') {
       await page.clock.setFixedTime(new Date('2026-11-10T08:00:00-08:00'));
