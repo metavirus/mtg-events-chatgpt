@@ -53,6 +53,7 @@ unspecified=json.loads(unspecified_line.removeprefix('UNSPECIFIED_PACKET '))
 [unknown_format_write]=build_writes(query,unspecified,date(2026,12,4))
 assert 'p_format := null,' in unknown_format_write.lower(),unknown_format_write
 assert "p_event_type := 'special'," in unknown_format_write,unknown_format_write
+assert "p_proxy_policy := 'unspecified'," in unknown_format_write,unknown_format_write
 assert "p_physical_location_text := 'Example Cafe'," in unknown_format_write,unknown_format_write
 for attempt in range(2):
     assert [promote(query,packet,date(2026,12,4)) for packet in packets]==['saved']*3
