@@ -208,26 +208,29 @@ An organizer-posted Magic event card with a date, time, and identified
 location is calendar evidence even if no format is named. Preserve the
 unknown format rather than inferring Commander from the community.
 
-AI interpretation is a local synthetic-only trial, not part of the scheduled
-surveyor. Run `node --test scripts/test_discord_interpretation_trial.mjs`.
-It verifies the shape and evidence IDs of candidate dispositions without a
-model call or write access. The intended next proof is one synthetic replay
-through a PodHop-specific ChatGPT worker using the existing included-usage
-pattern. The GitHub runner has no such model route configured. Do not reuse
-another app's credentials, fall back to paid usage, or transmit private
-Discord evidence as part of the trial.
+The scheduled reader stages new, short excerpts from already-mapped monitored
+channels in the private interpretation queue after body-only extraction and
+redaction. No DMs, discovered/unmapped channels, links, user mentions, or
+Discord IDs are passed to the model. The original permalink stays in PodHop.
+Omniscience's `podhop-discord-interpretation.service` uses the PodHop-owned,
+plan-sharing grant and the dedicated queue-only database login. Its existing
+owner-action hook starts it asynchronously, without adding a schedule or
+making alert polling depend on inference.
 
-The one-shot `scripts/discord_chatgpt_smoke.mjs` is ready for that granted
-worker. It sends only the two built-in fictional cases and requires a
-completed inference stream. Windows-to-Omniscience loopback reachability was
-tested with a temporary SSH forward; that did not perform OAuth or prove an
-enrolled worker. Once a PodHop profile exists, verify that purchased-credit
-use is off, select a model listed for that grant, and have the private worker
-inject `PODHOP_SIWC_ACCESS_TOKEN` and `PODHOP_SIWC_MODEL` into the process.
-Run `node scripts/discord_chatgpt_smoke.mjs --credits-off-verified`. Do not
-paste credentials into commands or logs. The
+Clear events, noteworthy non-calendar items, and ambiguous leads from
+interpretation are source-linked private research candidates, never automatic
+calendar changes or Tandem notices. Routine items are recorded as processed
+without a review card. Queue failures preserve mapped cursors; provider
+failures leave the source queued with a sanitized retry reason. Accepted
+source revisions do not reappear on replay. The verified structured-calendar
+path remains independent.
+
+The separate `scripts/discord_chatgpt_smoke.mjs` remains synthetic-only. Do not
+paste credentials into commands or logs, reuse another app's credentials, or
+configure paid fallback. Verify purchased-credit use is off before enabling
+the private worker. The
 [Sign in with ChatGPT inference guide](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
-defines the transport. This probe makes no survey, database, or notice writes.
+defines the transport.
 
 Regression cases: LCC's December 7 Commander meetup at Joe Jost's, MTG OC's
 December 3 weekly schedule, and its December 4 two-night venue confirmation.

@@ -370,10 +370,20 @@ async function extractDiscordVisibleMessages(page, options = {}) {
         element.querySelector('time')?.textContent?.trim() ||
         null;
       const author = element.querySelector('[class*="username"], [data-author-id], h3 span')?.textContent?.trim() || null;
+      // Use only the message body, never headers, reply previews, embeds or
+      // author UI. Remove linked mentions before returning a model excerpt.
+      const body = messageId && element.querySelector('[id="message-content-'+messageId+'"]');
+      let modelExcerpt = null;
+      if (body) {
+        const cleanBody = body.cloneNode(true);
+        cleanBody.querySelectorAll('a, [class*="mention"], [data-user-id], [data-author-id]').forEach(node => node.remove());
+        modelExcerpt = normalize(cleanBody.textContent || '');
+      }
       return {
         messageId,
         timestamp,
         author,
+        modelExcerpt,
         text: text.slice(0, maxCharactersPerMessage),
         truncated: text.length > maxCharactersPerMessage
       };

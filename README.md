@@ -115,8 +115,10 @@ be open, and it does not commit generated WPN JSON during routine runs.
 
 Discord has a separate guarded daily workflow:
 `.github/workflows/daily-discord-survey.yml`. It runs the bounded Discord
-watchlist survey with Signal/Event writes disabled and uploads JSON logs as an
-Actions artifact. It requires `SUPABASE_DB_URL` plus
+watchlist survey, writes verified calendar facts, and uploads only aggregate
+counts. New body excerpts from monitored channels enter a private queue for
+the PodHop model worker; source links stay in PodHop and model findings go to
+private review. It requires `SUPABASE_DB_URL` plus
 deployable authenticated Discord session state. The workflow now supports
 `DISCORD_READONLY_STORAGE_STATE_JSON` for small states, or the expected
 large-secret lane: committed encrypted
