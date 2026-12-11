@@ -99,7 +99,7 @@ def build_writes(query, packet, today):
                     title=plan['title'],format=plan['format'],event_type='casual' if plan['format']=='Commander' else 'special',
                     occurrence_date=plan['date'],start_time=plan['start'],source_id='discord-calendar-'+identity(cid),
                     source_label=f'{name} Discord Events',source_url=url,source_type='eventPlatform',end_time=None,
-                    entry_fee=None,details=f"Confirmed location: {plan['venue']}\nHosted by {name}.",summary=None,bracket=None,proxy_policy=None,
+                    entry_fee=None,details=f"Confirmed location: {plan['venue']}\nHosted by {name}.",summary=None,bracket=None,proxy_policy='unspecified',
                     attention_category=None,attention_priority=None,attention_summary=None,suggested_action=None,source_artifact_id=None)
         return [build_community_event_sql(SimpleNamespace(**args))]
     if kind == 'weekly':
