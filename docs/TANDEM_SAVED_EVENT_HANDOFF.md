@@ -66,27 +66,35 @@ captures new, exact WPN moves of confirmed occurrences in the same database
 transaction as the existing auto-move. It preserves source and both times in
 the private `podhop_internal.verified_wpn_schedule_moves` table. It performs
 no historical replay, HTTP request, alert, or change to any schedules. Browser
-roles cannot read it. Deployment of this migration is tracked separately
-from the Git/Pages release.
+roles cannot read it.
 
 `scripts/prepare_tandem_wpn_action.py --revision <revision> --owner <UUID>`
 previews one current revision using the existing saved-event visibility,
 ownership, timing and provenance checks. Its output uses Tandem's
 `podhop.owner-action.v1` body as a JSON string, with a stable schedule action ID
 and message ID derived from action ID and state revision. It does not send.
-An enrolled worker needs a scoped database read and an immutable private
-delivery/closure receipt before enabling automatic publication. Retries must
-reuse the stored envelope; do not regenerate it from mutable titles or state.
+The follow-up scoped-poll migration exposes one bound owner's current,
+eligible WPN moves to the dedicated `podhop_owner_actions` login, not raw
+PodHop tables. Provision its credential outside Git; never transfer the
+Supabase owner credential. On Omniscience the rootless
+`podhop-owner-actions.service` runs one poll using its private
+`worker.env` and a durable, locked delivery ledger. It is a oneshot with no
+timer of its own. Tandem can invoke it from the existing alert workflow.
+Retries reuse the stored envelope; they do not regenerate it from a mutable title.
+Both forward migrations were applied and registered on December 11, 2026.
+Under the enrolled Omniscience account the invocation is
+`systemctl --user start podhop-owner-actions.service`. The first successful
+production run found no eligible moves and sent nothing.
 On resolution or withdrawal, retain the action ID, increment state revision,
 and preserve the last attention revision. Tandem owns projection, dedupe,
 closure handling, and phone delivery.
 
-This first slice does not automatically publish, close, or produce signup or
-cancellation actions. Those need explicit verified evidence; a disappeared
-listing or a mutable review queue is not a delivery source. The surveyors run
-on GitHub-hosted Ubuntu and are not enrolled Windows publishers. Do not copy
-the Windows SSH key into Actions. Use the existing enrolled route from an
-authorized worker, and verify the next qualifying real item through Tandem.
+This first slice publishes current verified WPN moves only, when invoked.
+Tandem expires them at the action deadline. Explicit closure and signup or
+cancellation actions remain separate. A disappeared listing or a mutable
+review queue is not a delivery source. The surveyors run on GitHub-hosted
+Ubuntu; do not copy the Windows SSH key into Actions. Verify the next
+qualifying real item through Tandem.
 
 ## Operational proof and release boundary
 
