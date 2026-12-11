@@ -57,7 +57,7 @@ def get_event(database_url: str, owner: str, event_id: str, source: str) -> dict
     owner_sql = sql_literal(str(UUID(owner)))
     id_sql, source_sql = sql_literal(event_id), sql_literal(source)
     sql = f"""
-      SELECT o.id, o.occurrence_date, o.start_time, o.occurrence_status, o.evidence_state,
+      SELECT o.id, e.title, o.occurrence_date, o.start_time, o.occurrence_status, o.evidence_state,
              (p.entity_id IS NOT NULL) AS saved,
              EXISTS (
                SELECT 1 FROM public.event_sources s
@@ -69,6 +69,7 @@ def get_event(database_url: str, owner: str, event_id: str, source: str) -> dict
                  AND a.extraction_confidence IN ('high', 'exact') AND a.source_url = {source_sql}
              ) AS sourced
       FROM public.event_occurrences o
+      JOIN public.event_series e ON e.id = o.series_id
       LEFT JOIN LATERAL (
         SELECT p.entity_id
         FROM public.entity_preferences p
