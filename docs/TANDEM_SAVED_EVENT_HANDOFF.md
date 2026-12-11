@@ -59,15 +59,34 @@ source permalinks, only the displayed link is converted to URI form; lookup
 and message ID still use the exact stored URL. Do not substitute or discard
 an occurrence ID that the transport cannot preserve.
 
-No verified material-change outbox was found. For unattended delivery,
-persist one revisioned packet for the accepted lifecycle review or at
-`apply_safe_bound_event_schedule_move(...)` before it overwrites the previous
-schedule, then drain it through the same publisher. Do not poll or replay the
-mutable review queue as if it were an outbox. Signup deadlines require a reviewed source
-because they are not a canonical occurrence field. The current GitHub-hosted
-surveyors are not enrolled Windows publishers; do not copy a Windows SSH key
-into Actions. Use an enrolled worker or approved broker and prove one real
-reviewed-change handoff end to end before enabling a schedule.
+## Scheduled WPN move output and typed Tandem projection
+
+The forward migration `20261211171655_capture_verified_wpn_schedule_moves.sql`
+captures new, exact WPN moves of confirmed occurrences in the same database
+transaction as the existing auto-move. It preserves source and both times in
+the private `podhop_internal.verified_wpn_schedule_moves` table. It performs
+no historical replay, HTTP request, alert, or change to any schedules. Browser
+roles cannot read it. Deployment of this migration is tracked separately
+from the Git/Pages release.
+
+`scripts/prepare_tandem_wpn_action.py --revision <revision> --owner <UUID>`
+previews one current revision using the existing saved-event visibility,
+ownership, timing and provenance checks. Its output uses Tandem's
+`podhop.owner-action.v1` body as a JSON string, with a stable schedule action ID
+and message ID derived from action ID and state revision. It does not send.
+An enrolled worker needs a scoped database read and an immutable private
+delivery/closure receipt before enabling automatic publication. Retries must
+reuse the stored envelope; do not regenerate it from mutable titles or state.
+On resolution or withdrawal, retain the action ID, increment state revision,
+and preserve the last attention revision. Tandem owns projection, dedupe,
+closure handling, and phone delivery.
+
+This first slice does not automatically publish, close, or produce signup or
+cancellation actions. Those need explicit verified evidence; a disappeared
+listing or a mutable review queue is not a delivery source. The surveyors run
+on GitHub-hosted Ubuntu and are not enrolled Windows publishers. Do not copy
+the Windows SSH key into Actions. Use the existing enrolled route from an
+authorized worker, and verify the next qualifying real item through Tandem.
 
 ## Operational proof and release boundary
 
