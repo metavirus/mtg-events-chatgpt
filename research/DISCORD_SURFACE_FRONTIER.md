@@ -204,6 +204,10 @@ item does not stop other items, but its route cursor is not advanced; the
 sanitized aggregate distinguishes calendar failures from successful coverage.
 No new schedule or credentials are required.
 
+An organizer-posted Magic event card with a date, time, and identified
+location is calendar evidence even if no format is named. Preserve the
+unknown format rather than inferring Commander from the community.
+
 Regression cases: LCC's December 7 Commander meetup at Joe Jost's, MTG OC's
 December 3 weekly schedule, and its December 4 two-night venue confirmation.
 Use `node --test scripts/test_discord_calendar.mjs` for the routing fixture and
