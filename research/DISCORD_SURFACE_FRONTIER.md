@@ -208,6 +208,15 @@ An organizer-posted Magic event card with a date, time, and identified
 location is calendar evidence even if no format is named. Preserve the
 unknown format rather than inferring Commander from the community.
 
+AI interpretation is a local synthetic-only trial, not part of the scheduled
+surveyor. Run `node --test scripts/test_discord_interpretation_trial.mjs`.
+It verifies the shape and evidence IDs of candidate dispositions without a
+model call or write access. The intended next proof is one synthetic replay
+through a PodHop-specific ChatGPT worker using the existing included-usage
+pattern. The GitHub runner has no such model route configured. Do not reuse
+another app's credentials, fall back to paid usage, or transmit private
+Discord evidence as part of the trial.
+
 Regression cases: LCC's December 7 Commander meetup at Joe Jost's, MTG OC's
 December 3 weekly schedule, and its December 4 two-night venue confirmation.
 Use `node --test scripts/test_discord_calendar.mjs` for the routing fixture and
