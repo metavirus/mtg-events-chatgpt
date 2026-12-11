@@ -1,0 +1,11 @@
+[Unit]
+Description=PodHop Discord interpretation
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/lib/podhop-discord-interpretation
+EnvironmentFile=%h/.config/podhop-discord-interpretation/worker.env
+UMask=0077
+NoNewPrivileges=true
+ExecStart=/opt/card-sniper-runtime/node-v24.22.3-linux-x64/bin/node scripts/discord_interpretation_worker.mjs

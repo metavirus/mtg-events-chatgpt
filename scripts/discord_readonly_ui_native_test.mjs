@@ -1053,6 +1053,8 @@ async function classifyBoundedWindows(page, channelLabel, cursor = null, forum =
     usefulFindingPresent: categories.length > 0,
     usefulCategories: categories,
     findingCandidates,
+    interpretationEvidence: messages.filter(message => message.modelExcerpt)
+      .map(({messageId,timestamp,modelExcerpt}) => ({messageId,timestamp,modelExcerpt})),
     history:proof.result(stopReason)
   };
 }
@@ -1367,6 +1369,7 @@ try {
     result.usefulFindingPresent = windowResult.usefulFindingPresent;
     result.usefulCategories = windowResult.usefulCategories;
     result.findingCandidates = windowResult.findingCandidates;
+    result.interpretationEvidence = windowResult.interpretationEvidence;
     result.observedDiagnosticMatches = windowResult.observedDiagnosticMatches;
     result.status = 'content_read_succeeded_safely';
     result.routeState = 'ui_native_read_verified';

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { classifyDiscordFindings, conciseDiscordFinding } from './lib/discord_finding_classifier.mjs';
 import { countDiscordDiagnosticMatches } from './lib/discord_route_discovery.mjs';
 import { collectDiscordCalendar, deliverDiscordCalendar, parseDiscordEventDialog } from './lib/discord_calendar.mjs';
+import { collectInterpretationJobs } from './lib/discord_interpretation.mjs';
 
 const ROOT = process.cwd();
 const LOG_DIR = path.join(ROOT, 'work', 'discord-daily-survey', 'logs');
@@ -449,6 +450,7 @@ function classifyHarness(row, harness) {
     usefulFindingPresent: materialCandidates.length > 0,
     usefulCategories: categories,
     findingCandidates: harness.findingCandidates || [],
+    interpretationEvidence: harness.interpretationEvidence || [],
     materialFindingCandidates: materialCandidates,
     observedDiagnosticMatches: harness.observedDiagnosticMatches || 0,
     discovery: harness.discovery || null,
@@ -727,6 +729,8 @@ function publicRunSummary(runLog) {
       review:runLog.calendarWrite?.review || 0, failed:runLog.calendarWrite?.failed || 0,
       occurrences:runLog.calendarWrite?.occurrences || [],
       failures:(runLog.calendarWrite?.failures || []).map(({rowId,reason}) => ({rowId,reason}))},
+    interpretationQueued:runLog.interpretationQueued || 0,
+    interpretationQueueFailure:runLog.interpretationQueueFailure === true,
     discovery: runLog.discoverySummary,
     finishedAt: runLog.finishedAt
   };
@@ -957,6 +961,20 @@ async function main() {
     runLog.calendarPackets = collectDiscordCalendar([...safeResults,...panelResults]);
 
     if (args.writeWatchlist && !args.dryRun && !args.planOnly) {
+      const jobs=collectInterpretationJobs(safeResults);
+      if (jobs.length) {
+        const staged=run(PYTHON,['scripts/stage_discord_interpretation.py'],
+          {input:JSON.stringify(jobs),timeout:WRITE_TIMEOUT_MS});
+        if (staged.status===0) runLog.interpretationQueued=Number(staged.stdout.trim()) || 0;
+        else {
+          runLog.interpretationQueueFailure=true;
+          const channels=new Set(jobs.map(job=>job.source_url.replace(/\/\d+$/,'')));
+          for (const entry of safeResults) if (channels.has(entry.channelUrl)) {
+            entry.historyGap=true;
+            entry.historyReason='interpretation_queue_write_unverified';
+          }
+        }
+      }
       runLog.calendarWrite = deliverDiscordCalendar(runLog.calendarPackets, packet => {
         const reply = run(PYTHON,['scripts/promote_discord_calendar.py'],{input:JSON.stringify(packet),timeout:WRITE_TIMEOUT_MS});
         if (reply.status !== 0) throw new Error('Calendar operation failed');
