@@ -5,6 +5,30 @@ Continue in order without asking for a new go-ahead per slice. Keep the
 existing schedule and deploy verified slices directly to main. Do not treat
 this plan as evidence of implementation.
 
+## December 12 checkpoint
+
+- Live: Pages release `52b2e78` and Supabase migrations `20261212184650`
+  and `20261212184656`. Public venue reads now select only catalog fields.
+  The owner overlay is enrolled explicitly in `podhop_internal.assessment_owner`;
+  the operator must enroll the intended owner after restoring a database.
+  It also requires a matching active auth session. Do not infer ownership
+  from a signed-in role.
+- Verified: SQL role readbacks for owner, other authenticated account, missing
+  session and guest; live browser guest load and mocked owner/sign-out race in
+  the `assessment-privacy` scenario; all four raw exports return 404 on Pages.
+  Real owner browser sign-in was not exercised in that scenario. These changes
+  do not remove material already available in the public Git repository or its
+  history, or clear any previously downloaded copies. Review those separately.
+- Next: latest December 12 WPN run `8fcbd697-d4f3-4d61-8916-8689c04b080b`
+  contained all four checked source IDs below. A rollback-only dry run of
+  the known-title repair matched JJ's `12361439` to
+  `jjs-collectibles-ingest-8b0ec1ef1c28e954`. Applied that one observation
+  only in a guarded transaction and read back the confirmed Dec 12, 7 PM
+  occurrence and its WPN binding. The current new-series lane
+  selected none of them. Treat the Game Cellar time as a recurring exception,
+  the Endless draft as a one-off, and Next-Gen as an identity review.
+  Do not run the unscoped known-title repair merely to fix one listing.
+
 ## Starting point
 
 The signed-out production walkthrough covered Today, filtering, event and
