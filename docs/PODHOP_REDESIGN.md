@@ -24,7 +24,9 @@ this plan as evidence of implementation.
   the known-title repair matched JJ's `12361439` to
   `jjs-collectibles-ingest-8b0ec1ef1c28e954`. Applied that one observation
   only in a guarded transaction and read back the confirmed Dec 12, 7 PM
-  occurrence and its WPN binding. The unscoped known-title repair was not run.
+  occurrence and its WPN binding. The known-title writer omitted the source
+  link; [the exact occurrence link](../supabase/proposals/2026-12-12-attach-jjs-wpn-occurrence-source.sql)
+  was attached separately. The unscoped known-title repair was not run.
 - Calendar follow-through: migration `20261212185257` stops expired,
   inactive, or not-yet-started weekly slots from obstructing a new event.
   An active overlap still blocked creation in a rollback-only check.
