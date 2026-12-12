@@ -683,19 +683,32 @@ async function refreshPersonalAuthSession() {
 
 async function handleAuthSession(session, event) {
   const nextUser = session?.user || null;
+  const changedAccount = personalAuth.user?.id !== nextUser?.id;
+  if (changedAccount) {
+    personalAuth.assessmentRequest = null;
+    applyOwnerAssessments(null);
+    if (personalAuth.user) closeDrawer();
+    DATA.artifacts = [];
+  }
   if (!nextUser) {
     personalAuth.user = null;
     DATA.artifacts = [];
     personalAuth.status = 'local';
     personalAuth.message = 'Saved on this device';
     updateAuthChrome();
+    if (changedAccount) renderAll();
     return;
   }
-  if (personalAuth.user?.id === nextUser.id && personalAuth.status === 'synced' && ['INITIAL_SESSION', 'RESUME_SESSION', 'TOKEN_REFRESHED'].includes(event)) return;
+  if (personalAuth.user?.id === nextUser.id && personalAuth.status === 'synced' && ['INITIAL_SESSION', 'RESUME_SESSION', 'TOKEN_REFRESHED'].includes(event)) {
+    void loadOwnerAssessments(nextUser.id);
+    return;
+  }
   personalAuth.user = nextUser;
   personalAuth.status = 'syncing';
   personalAuth.message = 'Syncing preferences…';
   updateAuthChrome();
+  if (changedAccount) renderAll();
+  void loadOwnerAssessments(nextUser.id);
   try {
     await syncPersonalState();
     try {
@@ -713,6 +726,41 @@ async function handleAuthSession(session, event) {
   }
   updateAuthChrome();
   renderAll();
+}
+
+function applyOwnerAssessments(overlay) {
+  personalAuth.ownerAssessments = overlay;
+  for (const place of DATA.stores) {
+    const row = overlay?.venues.get(place.id);
+    place.assessment = row?.assessment || {};
+    place.assessmentNotes = row?.planning_summary || row?.assessment_notes || '';
+    place.assessmentDetail = row?.assessment_notes || '';
+    place.evaluation = overlay?.evaluations.get(`venue:${place.id}`);
+  }
+  for (const community of COMMUNITY_SEED) {
+    community.evaluation = overlay?.evaluations.get(`community:${community.id}`);
+  }
+}
+
+async function loadOwnerAssessments(userId) {
+  if (!personalAuth.client || personalAuth.assessmentRequest || personalAuth.ownerAssessments) return;
+  const request = {};
+  personalAuth.assessmentRequest = request;
+  try {
+    const { data, error } = await personalAuth.client.rpc('owner_assessment_overlay');
+    if (personalAuth.assessmentRequest !== request || personalAuth.user?.id !== userId) return;
+    if (error) throw error;
+    if (!data) return;
+    applyOwnerAssessments({
+      venues: new Map(data.venues.map(item => [item.id, item])),
+      evaluations: new Map(data.evaluations.map(item => [`${item.entity_type}:${item.entity_id}`, mapEvaluation(item)]))
+    });
+    renderAll();
+  } catch {
+    // Public catalog remains usable if the owner-only overlay is unavailable.
+  } finally {
+    if (personalAuth.assessmentRequest === request) personalAuth.assessmentRequest = null;
+  }
 }
 
 async function loadSourceArtifacts() {
@@ -919,21 +967,20 @@ function normalizeJsonPlace(place) {
 
 async function loadFromSupabase() {
   const tables = await Promise.all([
-    supabaseRows('venues'),
+    supabaseRows('venues', 'id,name,city,address,phone,website,events_url,instagram,wpn_premium,distance_miles,operating_status,research_status,last_verified,lifecycle_state'),
     supabaseRows('communities'),
     supabaseRows('sources'),
     supabaseRows('entity_sources'),
     supabaseRows('event_series'),
     supabaseRows('event_occurrences'),
     supabaseRows('event_sources'),
-    supabaseRows('evaluations'),
     supabaseRows('product_research_changes'),
     supabaseRowsOptional('venue_hours'),
     supabaseRowsOptional('signals'),
     supabaseRowsOptional('daily_agent_status')
   ]);
-  const [venues, communities, sources, entitySources, series, occurrences, eventSources, evaluations, changes, venueHours, signals, dailyAgentStatuses] = tables;
-  const evaluationByEntity = new Map(evaluations.map((item) => [`${item.entity_type}:${item.entity_id}`, item]));
+  const [venues, communities, sources, entitySources, series, occurrences, eventSources, changes, venueHours, signals, dailyAgentStatuses] = tables;
+  const evaluationByEntity = new Map();
   const hoursByVenue = new Map(venueHours.map((item) => [item.venue_id, item]));
   const sourceIdsByEntity = groupValues(entitySources, (item) => `${item.entity_type}:${item.entity_id}`, (item) => item.source_id);
   const sourcesBySeries = groupValues(eventSources.filter((item) => item.series_id), (item) => item.series_id, (item) => item);
@@ -959,9 +1006,10 @@ async function loadFromSupabase() {
       else COMMUNITY_SEED.push(community);
     }
   }
+  applyOwnerAssessments(personalAuth.ownerAssessments);
 }
 
-async function supabaseRows(table) {
+async function supabaseRows(table, columns = '*') {
   const pageSize = 1000;
   const rows = [];
   const orderBy = {
@@ -969,7 +1017,7 @@ async function supabaseRows(table) {
     venue_hours: 'venue_id.asc'
   }[table] || 'id.asc';
   for (let start = 0; ; start += pageSize) {
-    const response = await fetchWithTimeout(`${SUPABASE.url}/rest/v1/${table}?select=*&order=${orderBy}`, {
+    const response = await fetchWithTimeout(`${SUPABASE.url}/rest/v1/${table}?select=${columns}&order=${orderBy}`, {
       headers: {
         apikey: SUPABASE.publishableKey,
         Authorization: `Bearer ${SUPABASE.publishableKey}`,
