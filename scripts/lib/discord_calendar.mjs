@@ -20,6 +20,30 @@ function localDay(stamp, delta = 0) {
   return new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day+delta)).toISOString().slice(0,10);
 }
 
+// Read the actual post, not model output. This handles self-contained,
+// affirmative announcements without turning questions or changes into additions.
+export function parseDiscordDatedAnnouncement(candidate) {
+  const text = normalize(candidate.text);
+  if (!text || text.length >= 360 || /[?]|\b(?:cancel\w*|reschedul\w*|postpon\w*|tentative|maybe|if|moved|instead|correction|not happening)\b/i.test(text)) return null;
+  const match = text.match(/^(?:join us for|we(?:'re| are) hosting)\s+(.{1,120}?)\s+on\s+(\d{4}-\d{2}-\d{2}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?)\s+at\s+(\d{1,2}(?::\d{2})?\s*[ap]m)\s+at\s+([^.!\n]{1,120})[.!]?$/i);
+  if (!match) return null;
+  const [,title,rawDate,clock,venue] = match;
+  if (/https?:|@|<|>|[\/|;]/i.test(title + venue)) return null;
+  const observed = localDay(candidate.timestamp);
+  if (!observed) return null;
+  const named = rawDate.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$/i);
+  const month = named && ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(named[1].slice(0,3).toLowerCase())+1;
+  const date = named ? `${named[3] || observed.slice(0,4)}-${String(month).padStart(2,'0')}-${named[2].padStart(2,'0')}` : rawDate;
+  const dateValue = new Date(date+'T00:00:00Z');
+  const start = time(clock);
+  if (!observed || date < observed || !Number.isFinite(+dateValue) ||
+      dateValue.toISOString().slice(0,10) !== date || !start) return null;
+  if (!/\b(?:Magic|MTG|Commander|EDH|prerelease|draft|sealed)\b/i.test(title)) return null;
+  const format = /\b(?:EDH|Commander)\b/i.test(title) ? 'Commander' :
+    /\b(?:sealed|prerelease)\b/i.test(title) ? 'Sealed' : /\bdraft\b/i.test(title) ? 'Draft' : null;
+  return {kind:'dated',date,start,title,venue,format};
+}
+
 export function parseDiscordPlayMessage(candidate) {
   const text = normalize(candidate.text);
   const body = text.replace(/^.*?\b(?:AM|PM)\s+(?=@|we play|open for)/i,'');
@@ -93,10 +117,19 @@ export function collectDiscordCalendar(events, now = new Date().toISOString()) {
         proposals.set(id,{...base,url:'https://discord.com/channels/'+guild,evidence_id:id,plan});
       }
     } else if (result.routeState === 'ui_native_read_verified') {
-      const paths = [{href:new URL(result.channelUrl).pathname, findingCandidates:result.findingCandidates},
+      const paths = [{href:new URL(result.channelUrl).pathname, findingCandidates:result.findingCandidates,
+        interpretationEvidence:result.interpretationEvidence},
         ...(result.discovery?.reads || []), ...(result.forum?.posts || [])];
-      for (const {href,findingCandidates} of paths) {
+      for (const {href,findingCandidates,interpretationEvidence} of paths) {
         if (!/^\/channels\/\d+\/\d+$/.test(href)) continue;
+        for (const candidate of interpretationEvidence || []) {
+          if (!/^\d+$/.test(candidate.messageId || '') || !candidate.timestamp ||
+              (/^\d+$/.test(result.priorMessageId || '') && BigInt(candidate.messageId)<=BigInt(result.priorMessageId))) continue;
+          const plan = parseDiscordDatedAnnouncement({text:candidate.modelExcerpt,timestamp:candidate.timestamp});
+          if (!plan) continue;
+          const id = candidate.messageId;
+          proposals.set(id,{...base,url:'https://discord.com'+href+'/'+id,evidence_id:id,plan});
+        }
         for (const candidate of findingCandidates || []) {
           if (!/^\d+$/.test(candidate.messageId || '') || !candidate.timestamp) continue;
           const plan = parseDiscordPlayMessage(candidate);

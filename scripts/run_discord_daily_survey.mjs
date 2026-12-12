@@ -731,6 +731,7 @@ function publicRunSummary(runLog) {
       failures:(runLog.calendarWrite?.failures || []).map(({rowId,reason}) => ({rowId,reason}))},
     interpretationQueued:runLog.interpretationQueued || 0,
     interpretationQueueFailure:runLog.interpretationQueueFailure === true,
+    reviewedCalendar:runLog.reviewedCalendar,
     discovery: runLog.discoverySummary,
     finishedAt: runLog.finishedAt
   };
@@ -981,6 +982,15 @@ async function main() {
         return JSON.parse(reply.stdout);
       });
       const calendarFailures = new Set(runLog.calendarWrite.failures.map(item => item.rowId));
+      if (!args.limit && !args.surface) {
+        const routes = safeResults.filter(item => item.routeState==='ui_native_read_verified' &&
+          item.externalDiscordStateChanged===false && !item.prohibitedSuccessfulResponses?.length &&
+          item.profileSourceId && item.entityId).map(item => ({channelUrl:item.channelUrl,
+            entityType:item.entityType,entityId:item.entityId,sourceId:item.profileSourceId,name:item.serverName}));
+        const reviewed = run(PYTHON,['scripts/promote_reviewed_discord_candidates.py'],
+          {input:JSON.stringify(routes),timeout:WRITE_TIMEOUT_MS});
+        runLog.reviewedCalendar = reviewed.status===0 ? JSON.parse(reviewed.stdout) : {failed:1};
+      }
       for (const result of runLog.results) if (calendarFailures.has(result.rowId)) {
         result.historyGap = true;
         result.calendarWriteUnverified = true;

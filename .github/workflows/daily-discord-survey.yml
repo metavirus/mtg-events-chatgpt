@@ -84,6 +84,7 @@ jobs:
           node --test scripts/test_discord_calendar.mjs scripts/test_discord_history.mjs scripts/test_discord_interpretation.mjs
           python scripts/test_refresh_daily_agent_status.py
           python scripts/test_recurring_surface_monitoring.py
+          python scripts/test_promote_reviewed_discord_candidates.py
 
       - name: Install Playwright
         shell: bash

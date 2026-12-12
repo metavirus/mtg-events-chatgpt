@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseDiscordPlayMessage, parseDiscordEventDialog, collectDiscordCalendar, deliverDiscordCalendar} from './lib/discord_calendar.mjs';
+import {parseDiscordPlayMessage, parseDiscordEventDialog, parseDiscordDatedAnnouncement, collectDiscordCalendar, deliverDiscordCalendar} from './lib/discord_calendar.mjs';
 
 const now = '2026-12-05T17:55:13Z';
 const card = `1 Event
@@ -18,6 +18,22 @@ const schedule = {messageId:'1578262518101442611',timestamp:'2026-12-04T04:11:47
   text:'@alex We have 2-3 people. Bracket 2-3. We play every week on most days: Joyful Toad/Shuffle & Cut = Friday/Saturdays 7pm-12am Game Chest (irvine) = Thursday 6pm-9pm Game Chest (irvine) = Sunday 3pm-9pm'};
 const venue = {messageId:'1578570978680774727',timestamp:'2026-12-05T00:37:29.748Z',
   text:'@everyone Open for tonight at Shuffle & Cut, tomorrow at Joyful Toad. Let the disc know if you feel like stopping by'};
+
+test('verified message posts carry their exact permalink, not a model summary',()=>{
+  const text='Join us for Holiday Magic Meetup on December 30 at 6 PM at Example Cafe.';
+  const observation={entityType:'community',entityId:'fixture-community',profileSourceId:'fixture-source',
+    serverName:'Fixture Guild',rowId:'fixture-route',channelUrl:'https://discord.com/channels/123/456',
+    routeState:'ui_native_read_verified',externalDiscordStateChanged:false,priorMessageId:'700',
+    interpretationEvidence:[{messageId:'701',timestamp:now,modelExcerpt:text}]};
+  const [packet]=collectDiscordCalendar([observation],now);
+  assert.equal(packet.url,'https://discord.com/channels/123/456/701');
+  assert.equal(packet.plan.date,'2026-12-30');
+  assert.equal(packet.plan.venue,'Example Cafe');
+  assert.deepEqual(collectDiscordCalendar([{...observation,priorMessageId:'701'}],now),[]);
+  for (const bad of [text+' Maybe.',text.replace('December 30','February 30'),text.replace('Join us for','Anyone up for')]) {
+    assert.equal(parseDiscordDatedAnnouncement({text:bad,timestamp:now}),null);
+  }
+});
 
 test('live proof fixtures retain all four recurring slots and keep weekend locations flexible', () => {
   const plan = parseDiscordPlayMessage(schedule);
