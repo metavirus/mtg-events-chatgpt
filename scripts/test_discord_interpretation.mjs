@@ -20,9 +20,25 @@ test('new monitored message is deduped with the source retained only locally',as
     {...result,priorMessageId:null},{...result,externalDiscordStateChanged:true}]),[]);
   const out=await interpretMonitoredBatch(jobs,async ({evidence})=>{
     assert.deepEqual(evidence,[{id:'item-1',text:'Saturday meetup 6 PM.',posted_at:'2026-12-11T12:30:00Z'}]);
-    return [{id:'item-1',kind:'ambiguous_lead',summary:'Possible Saturday meetup, 6 PM; venue unknown.'}];
+    return [{id:'item-1',kind:'ambiguous_lead',summary:'Possible Saturday meetup, 6 PM; venue unknown.',facts:null}];
   });
-  assert.deepEqual(out,[{key:jobs[0].key,kind:'ambiguous_lead',summary:'Possible Saturday meetup, 6 PM; venue unknown.'}]);
+  assert.deepEqual(out,[{key:jobs[0].key,kind:'ambiguous_lead',summary:'Possible Saturday meetup, 6 PM; venue unknown.',facts:null}]);
+});
+
+test('retains literal venue and title with a valid Pacific offset, but does not send provenance to the model',async ()=>{
+  const jobs=[{...collectInterpretationJobs([result])[0],excerpt:'Lantern Night at Example Cafe on Dec 12 at 6 PM.'}];
+  const facts={title:'Lantern Night',venue:'Example Cafe',start:'2026-12-12T18:00:00-08:00'};
+  const infer=next=>async ({evidence})=>{
+    assert.deepEqual(Object.keys(evidence[0]).sort(),['id','posted_at','text']);
+    return [{id:'item-1',kind:'dated_event',summary:'A December play date.',facts:next}];
+  };
+  assert.deepEqual((await interpretMonitoredBatch(jobs,infer(facts)))[0].facts,facts);
+  for (const wrong of [{...facts,venue:'Unknown Cafe'},{...facts,start:'2026-12-12T18:00:00-07:00'},
+    {...facts,start:'2026-02-30T18:00:00-08:00'}, {...facts,publish:true}]) {
+    const [candidate]=await interpretMonitoredBatch(jobs,infer(wrong));
+    assert.equal(candidate.kind,'ambiguous_lead');
+    assert.equal(candidate.facts,null);
+  }
 });
 
 test('rejects hallucinated evidence IDs and requests to publish',async ()=>{

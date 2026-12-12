@@ -100,9 +100,12 @@ never a binding. Include all eligible sources independent of personal filters.
   identified an existing LCC Christmas occurrence, not proof of new creation.
   Trace the four dated classifications (Collectors Lounge x2, ProjectCCG
   Alhambra, JJ's) to source, existing rows, new rows or explicit conflicts.
-- finish_discord_interpretation currently submits nonroutine summaries to
-  coordination. Retain structured event facts from the approved model path;
-  restore source identity locally. Pass supported facts through the existing
+- The December 12 worker retains title, venue and offset-aware start in
+  private coordination for dated candidates, with the original permalink
+  restored locally. A rollback-only DB test verified exact-source retention,
+  repeat rejection and the queue role's narrow access. Omniscience uses the
+  updated worker; the next normal run still needs a real-item readback.
+  Pass source-verified facts through the existing
   controlled promoter, including store-hosted games, not just community events.
   Acknowledge only after durable readback. Avoid a second scheduler.
 - Test LCC Christmas, MTG OC's alternative venues and Irvine hours, a

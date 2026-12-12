@@ -219,7 +219,9 @@ making alert polling depend on inference.
 
 Clear events, noteworthy non-calendar items, and ambiguous leads from
 interpretation are source-linked private research candidates, never automatic
-calendar changes or Tandem notices. Routine items are recorded as processed
+calendar changes or Tandem notices. Dated candidates retain literal title and
+venue and an offset-aware start alongside the original permalink. The date
+still needs source verification; the model cannot publish. Routine items are recorded as processed
 without a review card. Queue failures preserve mapped cursors; provider
 failures leave the source queued with a sanitized retry reason. Accepted
 source revisions do not reappear on replay. The verified structured-calendar
