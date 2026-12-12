@@ -343,6 +343,26 @@ async function main() {
       if (!(here.eventFit > nearby.eventFit && nearby.eventFit > far.eventFit && here.placeFit > nearby.placeFit && nearby.placeFit > far.placeFit)) throw new Error('Known distance stopped influencing fit');
       if (scores.nearest.join(',') !== 'test-zero-dist,test-near-dist,test-far-dist,test-unknown-dist') throw new Error('Nearest sort confused unknown distance with nearby');
       pass('Unknown distance incurs no penalty and still sorts after known distances when sorting by nearest');
+    } else if (scenario === 'recurring-date-exceptions') {
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.events.length > 0);
+      const rows = await page.evaluate(() => {
+        const day = parseDate('2026-12-12');
+        const states = ['confirmed', 'cancelled', 'moved', 'at_risk', 'untouched'];
+        for (const status of states) {
+          const seriesId = `fixture-${status}`;
+          DATA.events.push({id:seriesId, seriesId, status:'active', startTime:'12:00',
+            recurrence:{frequency:'weekly', dayOfWeek:6, startTime:'12:00'}});
+          if (status !== 'untouched') DATA.events.push({id:`${seriesId}-date`, seriesId,
+            status:'active', date:'2026-12-12', startTime:'13:00', occurrenceStatus:status});
+        }
+        return buildOccurrences(day,endOfDay(day),false).filter(e => e.seriesId?.startsWith('fixture-'))
+          .map(e => [e.seriesId,e.startTime,e.occurrenceStatus]);
+      });
+      const expected = [['fixture-at_risk','12:00','projected'],['fixture-untouched','12:00','projected'],
+        ['fixture-confirmed','13:00','confirmed'],['fixture-moved','13:00','moved'],['fixture-at_risk','13:00','at_risk']];
+      if (JSON.stringify(rows) !== JSON.stringify(expected)) throw new Error(JSON.stringify(rows));
+      pass('Confirmed, cancelled and moved dates replace their own weekly slot; tentative and unrelated dates do not');
     } else if (scenario === 'assessment-privacy') {
       await page.goto(target, {waitUntil:'domcontentloaded'});
       await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.stores.length > 0 && state.dataSource === 'supabase');

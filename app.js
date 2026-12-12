@@ -2827,6 +2827,7 @@ function fridayWeekStart(date) {
 
 function buildOccurrences(start, end, applyFilters = true) {
   const items = [];
+  const datedOverrides = new Set();
   for (const event of DATA.events) {
     if (event.status !== 'active') continue;
     if (event.recurrence?.frequency === 'weekly') {
@@ -2841,18 +2842,19 @@ function buildOccurrences(start, end, applyFilters = true) {
         cursor = addDays(cursor, 7);
       }
     } else if (event.date || event.startDate) {
-      if (event.occurrenceStatus === 'cancelled') continue;
       const date = parseDate(event.date || event.startDate);
-      if (date >= start && date <= end) items.push({ ...event, occurrenceDate: date, occurrenceStatus: event.occurrenceStatus || 'confirmed' });
+      if (date < start || date > end) continue;
+      const occurrenceStatus = event.occurrenceStatus || 'confirmed';
+      if (event.seriesId && ['confirmed', 'cancelled', 'moved'].includes(occurrenceStatus)) {
+        datedOverrides.add(`${event.seriesId}:${dateKey(date)}`);
+      }
+      if (occurrenceStatus !== 'cancelled') items.push({ ...event, occurrenceDate: date, occurrenceStatus });
     }
   }
-  const confirmedSeriesDates = new Set(items
-    .filter((item) => item.occurrenceStatus === 'confirmed' && item.seriesId)
-    .map((item) => `${item.seriesId}:${dateKey(item.occurrenceDate)}`));
   const withoutSupersededProjections = items.filter((item) =>
     item.occurrenceStatus !== 'projected'
     || !item.seriesId
-    || !confirmedSeriesDates.has(`${item.seriesId}:${dateKey(item.occurrenceDate)}`)
+    || !datedOverrides.has(`${item.seriesId}:${dateKey(item.occurrenceDate)}`)
   );
   const filtered = applyFilters ? withoutSupersededProjections.filter(matchesFilters) : withoutSupersededProjections;
   return filtered.sort((a, b) => a.occurrenceDate - b.occurrenceDate || compareText(eventStartTime(a), eventStartTime(b)));

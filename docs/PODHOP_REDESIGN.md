@@ -24,10 +24,18 @@ this plan as evidence of implementation.
   the known-title repair matched JJ's `12361439` to
   `jjs-collectibles-ingest-8b0ec1ef1c28e954`. Applied that one observation
   only in a guarded transaction and read back the confirmed Dec 12, 7 PM
-  occurrence and its WPN binding. The current new-series lane
-  selected none of them. Treat the Game Cellar time as a recurring exception,
-  the Endless draft as a one-off, and Next-Gen as an identity review.
-  Do not run the unscoped known-title repair merely to fix one listing.
+  occurrence and its WPN binding. The unscoped known-title repair was not run.
+- Calendar follow-through: migration `20261212185257` stops expired,
+  inactive, or not-yet-started weekly slots from obstructing a new event.
+  An active overlap still blocked creation in a rollback-only check.
+  The [scoped repair](../supabase/proposals/2026-12-12-reconcile-reviewed-wpn-dates.sql)
+  saved seven source-linked dates: two Game Cellar 1 PM exceptions, the Endless
+  5 PM draft, Next-Gen's regular 7:30 PM Legacy, and three Collectors Lounge
+  No Restrictions Commander dates. The obsolete Optimized projection ends
+  Dec 11; its historical evidence and preference are unchanged. Calendar
+  rendering now suppresses same-series weekly projections on cancelled and
+  moved dates as well as confirmed dates. Remaining coverage needs review;
+  the seven repairs do not close the backlog.
 
 ## Starting point
 
