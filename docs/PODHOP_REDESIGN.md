@@ -105,9 +105,17 @@ never a binding. Include all eligible sources independent of personal filters.
   restored locally. A rollback-only DB test verified exact-source retention,
   repeat rejection and the queue role's narrow access. Omniscience uses the
   updated worker; the next normal run still needs a real-item readback.
-  Pass source-verified facts through the existing
-  controlled promoter, including store-hosted games, not just community events.
-  Acknowledge only after durable readback. Avoid a second scheduler.
+  The normal survey drains dated candidates that an operator has independently
+  checked against the original post. Run `python scripts/promote_reviewed_discord_candidates.py --verify-item UUID`
+  with JSON stdin containing the original `url` and observed `title`, `venue`,
+  `start` (ISO Pacific time with offset). This marks a matching item verified;
+  it does not publish. The normal survey requires a matching verified route,
+  writes through the existing calendar promoter, and acknowledges only after
+  a readback of the occurrence and exact message permalink. Unknown outcomes
+  remain retryable. The original-post path can also publish self-contained,
+  explicit community announcements without waiting for model interpretation.
+  The summary separates newly created and existing occurrences; raw posts and
+  source URLs are not copied into public action artifacts.
 - Test LCC Christmas, MTG OC's alternative venues and Irvine hours, a
   non-calendar promo, an ambiguous date, changed evidence, retry and duplicate.
   Preserve monitored-channel privacy. Report created, updated, already present,

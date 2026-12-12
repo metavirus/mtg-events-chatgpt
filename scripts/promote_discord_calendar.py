@@ -7,7 +7,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from record_official_event import build_community_event_sql
+from record_official_event import build_community_event_sql, build_official_event_sql
 from supabase_typed_rpc import psql_rows_or_raise, resolve_database_url, run_psql, sql_literal as lit
 
 
@@ -35,7 +35,7 @@ def venue_for(query, label):
 
 
 def source_link(source, kind):
-    rule = r'(?:channels/\d+|events/\d+/\d+)' if kind == 'dated' else r'channels/\d+/\d+/\d+'
+    rule = r'(?:channels/\d+(?:/\d+/\d+)?|events/\d+/\d+)' if kind == 'dated' else r'channels/\d+/\d+/\d+'
     if not re.fullmatch(r'https://discord\.com/' + rule, source):
         raise ValueError("Invalid Discord source URL")
     return source
@@ -44,13 +44,14 @@ def source_link(source, kind):
 def publish_review(query, packet, reason):
     cid, url = packet['community'], packet['url']
     plan = packet['plan']
+    owner_type = packet.get('entity_type', 'community')
     key = 'discord-calendar-review:'+identity(cid,packet['evidence_id'])
     # Keep only the normalized facts and evidence pointer; no private excerpt.
     query(f"""select public.submit_coordination_item(
       'automation','codex','research_finding','Review Discord play update',
       {lit(reason)}, {lit(json.dumps(plan))}::jsonb,
       {lit(json.dumps([{'url':url,'source_modality':'discord','supported_claim':'Discord planning evidence for the proposed schedule or venue.'}]))}::jsonb,
-      70::smallint,'ready_for_review','community',{lit(cid)},
+      70::smallint,'ready_for_review',{lit(owner_type)},{lit(cid)},
       p_deduplication_key := {lit(key)}
     ) as item_id, 'review' as outcome
     where not exists (select 1 from public.coordination_items where deduplication_key={lit(key)});""")
@@ -69,9 +70,10 @@ def weekly_slots(query, cid, day):
       and recurrence->>'dayOfWeek'={lit(str(day))} order by id limit 2;""")
 
 
-def dated_matches(query, cid, plan):
+def dated_matches(query, cid, plan, entity_type='community'):
+    owner = 'venue_id' if entity_type == 'venue' else 'community_id'
     return query(f"""select e.id,o.id as occurrence_id from public.event_series e join public.event_occurrences o on o.series_id=e.id
-      where e.community_id={lit(cid)} and lower(e.title)=lower({lit(plan['title'])})
+      where e.{owner}={lit(cid)} and lower(btrim(e.title))=lower(btrim({lit(plan['title'])}))
       and o.occurrence_date={lit(plan['date'])}::date and o.start_time={lit(plan['start'])}::time and o.occurrence_status='confirmed' limit 2;""")
 
 
@@ -80,7 +82,11 @@ def build_writes(query, packet, today):
     plan = packet['plan']
     kind = plan['kind']
     source_link(url, kind)
-    check = query(f"select c.id,s.id as source_id from public.communities c cross join public.sources s where c.id={lit(cid)} and s.id={lit(sid)};")
+    entity_type = packet.get('entity_type', 'community')
+    if entity_type not in ('community', 'venue') or (entity_type == 'venue' and kind != 'dated'):
+        raise ValueError("Unsupported Discord calendar owner")
+    table = 'venues' if entity_type == 'venue' else 'communities'
+    check = query(f"select c.id,s.id as source_id from public.{table} c cross join public.sources s where c.id={lit(cid)} and s.id={lit(sid)};")
     if not check:
         raise ReviewNeeded("Community or Discord source is not mapped.")
     sql = []
@@ -88,7 +94,9 @@ def build_writes(query, packet, today):
         day = date.fromisoformat(plan['date'])
         if day < today:
             return []
-        prior = dated_matches(query,cid,plan)
+        if entity_type == 'venue' and venue_for(query, plan['venue'])['id'] != cid:
+            raise ReviewNeeded("The announced location differs from the mapped store.")
+        prior = dated_matches(query,cid,plan,entity_type)
         if prior:
             if len(prior) != 1:
                 raise ReviewNeeded("More than one existing event matches this card.")
@@ -101,6 +109,9 @@ def build_writes(query, packet, today):
                     source_label=f'{name} Discord Events',source_url=url,source_type='eventPlatform',end_time=None,
                     entry_fee=None,details=f"Confirmed location: {plan['venue']}\nHosted by {name}.",summary=None,bracket=None,proxy_policy='unspecified',
                     attention_category=None,attention_priority=None,attention_summary=None,suggested_action=None,source_artifact_id=None)
+        if entity_type == 'venue':
+            args['venue_id'] = cid
+            return [build_official_event_sql(SimpleNamespace(**args))]
         return [build_community_event_sql(SimpleNamespace(**args))]
     if kind == 'weekly':
         for slot in plan['slots']:
@@ -158,7 +169,8 @@ def build_writes(query, packet, today):
 
 def promote(query, packet, today, receipt=None):
     plan = packet['plan']
-    preexisting = dated_matches(query,packet['community'],plan) if plan['kind']=='dated' else []
+    entity_type = packet.get('entity_type', 'community')
+    preexisting = dated_matches(query,packet['community'],plan,entity_type) if plan['kind']=='dated' else []
     try:
         sql = build_writes(query, packet, today)
     except ReviewNeeded as error:
@@ -168,9 +180,19 @@ def promote(query, packet, today, receipt=None):
         return 'expired'
     query('begin; set local statement_timeout = \'15s\';\n'+';\n'.join(sql)+';\ncommit;')
     if plan['kind'] == 'dated':
-        dated = dated_matches(query,packet['community'],plan)
+        dated = dated_matches(query,packet['community'],plan,entity_type)
         if len(dated) != 1:
             raise RuntimeError("No unique canonical occurrence verified after publishing")
+        linked = query(f"""select 1 from public.event_sources
+          where occurrence_id={lit(dated[0]['occurrence_id'])} and source_url={lit(packet['url'])} limit 1;""")
+        if not linked:
+            # The normalized source adapter may preserve a different source
+            # row for a match; never claim receipt until this permalink exists.
+            query(add_source_sql(packet['source_id'],None,dated[0]['occurrence_id'],packet['url']))
+            linked = query(f"""select 1 from public.event_sources
+              where occurrence_id={lit(dated[0]['occurrence_id'])} and source_url={lit(packet['url'])} limit 1;""")
+        if not linked:
+            raise RuntimeError("Canonical occurrence did not retain the exact Discord source")
         if receipt is not None:
             receipt.update(occurrenceId=dated[0]['occurrence_id'], created=not bool(preexisting))
     return 'saved'
