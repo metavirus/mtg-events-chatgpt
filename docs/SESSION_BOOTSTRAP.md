@@ -5,7 +5,12 @@
 Open the files or source the task needs. For live operations or a missing
 dependency, use the relevant section of [Environment readiness](ENVIRONMENT_READINESS.md).
 
-## Current hardened baseline
+## Current work
+
+Start with [PodHop redesign](PODHOP_REDESIGN.md) for current priorities,
+concrete cases, and verification. The baseline below is historical.
+
+## November baseline
 
 Latest product changes: November 10 Today filters and curation (`adac9dc`,
 `a3f3120`). Today is the default home. Search, radius, format, and Favorites

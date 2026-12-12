@@ -1,6 +1,8 @@
 # Current Frontier
 
-Updated: 2026-11-18
+Current work: [December 12 PodHop redesign and release checks](docs/PODHOP_REDESIGN.md).
+The November 18 checkpoint below predates Discord interpretation and the
+December 11 removal of optional-detail gates.
 
 This file is the short operational handoff: where the project is now, what may
 come next, and which boundaries remain active. It must describe unfinished

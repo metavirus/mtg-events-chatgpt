@@ -1,6 +1,7 @@
 # Work Backlog
 
-Last updated: 2026-11-18
+Priority order: [December 12 redesign](PODHOP_REDESIGN.md). The November 18
+inventory below is background; verify outstanding items before restarting them.
 
 This is the explicit repo-backed log of work we still need to do.
 
