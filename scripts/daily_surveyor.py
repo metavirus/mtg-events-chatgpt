@@ -175,13 +175,17 @@ def summarize_refresh(output: str) -> dict[str, Any]:
 
 def summarize_audit(output: str) -> dict[str, Any]:
     critical_failures: list[str] = []
+    coverage = None
     for line in output.splitlines():
         stripped = line.strip()
+        if stripped.startswith("WPN coverage: "):
+            coverage = json.loads(stripped.removeprefix("WPN coverage: "))
         if stripped.startswith("FAIL"):
             critical_failures.append(stripped)
     return {
         "result": "pass" if "Result: PASS" in output and not critical_failures else "review",
         "critical_failures": critical_failures,
+        "calendarCoverage": coverage,
     }
 
 
@@ -434,6 +438,10 @@ def main() -> int:
             [python, "scripts/audit_event_integrity.py", "--fail-on-critical"],
         )
         result_summary["audit"] = summarize_audit(output) | {"elapsedSeconds": round(elapsed, 1)}
+        coverage = result_summary["audit"]["calendarCoverage"]
+        if coverage and coverage["pending_no_slot"]:
+            print(f"::warning::{coverage['pending_no_slot']} pending Wizards listings lack a matching "
+                  f"calendar slot over 30 days ({coverage['today_no_slot']} today). Check before merging.")
         if code != 0:
             catalog_failure_code = catalog_failure_code or code
             recorded = record_lane_failure(

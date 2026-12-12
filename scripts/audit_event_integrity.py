@@ -10,6 +10,7 @@ broken evidence links behind?"
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -541,6 +542,57 @@ def sample_rows(name: str, limit: int) -> list[dict]:
     return query_rows(sql)
 
 
+def calendar_coverage() -> dict[str, int]:
+    """Measure the next 30 Pacific dates, including today. A slot is not a match."""
+    rows = query_rows("""
+        with clock as (
+          select (now() at time zone 'America/Los_Angeles')::date as today
+        ), observations as (
+          select o.id, o.venue_id, o.occurrence_date, o.start_time,
+                 o.occurrence_date = c.today as today,
+                 o.reconcile_state
+          from public.event_observations o cross join clock c
+          where o.source_family = 'wpn' and o.promotion_eligibility = 'eligible'
+            and o.occurrence_date >= c.today and o.occurrence_date < c.today + 30
+        ), classified as (
+          select o.*, case
+            when o.reconcile_state <> 'pending' then o.reconcile_state
+            when o.start_time is null then 'no_time'
+            when exists (
+              select 1 from public.event_series s
+              join public.event_occurrences d on d.series_id = s.id
+              where s.venue_id = o.venue_id and s.event_status = 'active'
+                and d.occurrence_status = 'confirmed' and d.occurrence_date = o.occurrence_date
+                and coalesce(d.start_time, s.default_start_time) = o.start_time
+            ) then 'dated_slot'
+            when exists (
+              select 1 from public.event_series s
+              where s.venue_id = o.venue_id and s.event_status = 'active'
+                and s.recurrence->>'frequency' = 'weekly'
+                and s.recurrence->>'dayOfWeek' = extract(dow from o.occurrence_date)::int::text
+                and s.default_start_time = o.start_time
+                and (s.start_date is null or s.start_date <= o.occurrence_date)
+                and (s.end_date is null or s.end_date >= o.occurrence_date)
+                and not exists (select 1 from public.event_occurrences d
+                  where d.series_id = s.id and d.occurrence_date = o.occurrence_date
+                    and d.occurrence_status in ('confirmed','cancelled','moved'))
+            ) then 'weekly_slot'
+            else 'no_slot' end as disposition
+          from observations o
+        )
+        select count(*) as eligible,
+          count(*) filter(where disposition = 'bound') as bound,
+          count(*) filter(where disposition in ('ignored','held')) as held_or_ignored,
+          count(*) filter(where disposition = 'dated_slot') as pending_dated_slot,
+          count(*) filter(where disposition = 'weekly_slot') as pending_weekly_slot,
+          count(*) filter(where disposition = 'no_time') as pending_no_time,
+          count(*) filter(where disposition = 'no_slot') as pending_no_slot,
+          count(*) filter(where disposition = 'no_slot' and today) as today_no_slot
+        from classified;
+    """)
+    return {key: int(value) for key, value in rows[0].items()}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=5, help="Sample rows per review bucket.")
@@ -556,6 +608,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    print("WPN coverage: " + json.dumps(calendar_coverage(), sort_keys=True))
     print("Event integrity audit")
     print("=====================")
 

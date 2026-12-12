@@ -10,6 +10,13 @@ import daily_surveyor
 
 
 class DailySurveyorStatusTest(unittest.TestCase):
+    def test_integrity_is_not_completeness(self):
+        coverage = {"pending_no_slot": 3, "today_no_slot": 1}
+        report = daily_surveyor.summarize_audit("WPN coverage: " + json.dumps(coverage) + "\nResult: PASS")
+        self.assertEqual(report["calendarCoverage"], coverage)
+        self.assertEqual(report["result"], "pass")
+        self.assertIsNone(daily_surveyor.summarize_audit("Result: FAIL")["calendarCoverage"])
+
     def run_lanes(self, failures):
         seen = []
 
