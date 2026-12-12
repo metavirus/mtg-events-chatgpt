@@ -62,8 +62,8 @@ async function connect() {
 }
 
 const load=()=>JSON.parse(sql("select coalesce(json_agg(q),'[]'::json) from podhop_internal.next_discord_interpretation() q;"));
-const save=({key,kind,summary})=>sql(
-  `select podhop_internal.finish_discord_interpretation(${quote(key)},${quote(kind)},${quote(summary)});`);
+const save=({key,kind,summary,facts})=>sql(
+  `select podhop_internal.finish_discord_interpretation(${quote(key)},${quote(kind)},${quote(summary)},${quote(JSON.stringify(facts ?? null))}::jsonb);`);
 
 async function main() {
   let rows=load();
