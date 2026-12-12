@@ -343,6 +343,31 @@ async function main() {
       if (!(here.eventFit > nearby.eventFit && nearby.eventFit > far.eventFit && here.placeFit > nearby.placeFit && nearby.placeFit > far.placeFit)) throw new Error('Known distance stopped influencing fit');
       if (scores.nearest.join(',') !== 'test-zero-dist,test-near-dist,test-far-dist,test-unknown-dist') throw new Error('Nearest sort confused unknown distance with nearby');
       pass('Unknown distance incurs no penalty and still sorts after known distances when sorting by nearest');
+    } else if (scenario === 'assessment-privacy') {
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.stores.length > 0 && state.dataSource === 'supabase');
+      const result = await page.evaluate(async () => {
+        const guest = DATA.stores.every(place => !place.evaluation && !place.assessmentNotes && !place.assessmentDetail);
+        const original = personalAuth.client;
+        const place = DATA.stores[0];
+        let respond;
+        const response = {data:{venues:[{id:place.id,planning_summary:'Private fixture'}],evaluations:[{entity_type:'venue',entity_id:place.id,fit_grade:'A'}]}};
+        personalAuth.client = {rpc: () => new Promise(resolve => { respond = resolve; })};
+        personalAuth.user = {id:'fixture'};
+        const first = loadOwnerAssessments('fixture');
+        respond(response);
+        await first;
+        const ownerRead = place.assessmentNotes === 'Private fixture' && place.evaluation?.fitGrade === 'A';
+        applyOwnerAssessments(null);
+        const late = loadOwnerAssessments('fixture');
+        await handleAuthSession(null, 'SIGNED_OUT');
+        respond(response);
+        await late;
+        personalAuth.client = original;
+        return {guest, ownerRead, cleared: !place.evaluation && !place.assessmentNotes && !place.assessmentDetail};
+      });
+      if (!Object.values(result).every(Boolean)) throw new Error(JSON.stringify(result));
+      pass('Guest data omits personal assessments; owner overlay loads and late responses cannot restore it after sign-out');
     } else if (scenario === 'event-optional-metadata') {
       await page.goto(target, {waitUntil:'domcontentloaded'});
       await page.waitForFunction(() => typeof DATA !== 'undefined' && DATA.stores.length > 0 && DATA.sources.length > 0);

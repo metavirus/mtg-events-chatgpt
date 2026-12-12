@@ -39,10 +39,6 @@ jobs:
           cp styles.css _site/
           cp manifest.webmanifest _site/
           cp -r assets _site/
-          cp stores.json _site/
-          cp events.json _site/
-          cp sources.json _site/
-          cp changes.json _site/
           cp .nojekyll _site/
           sed -i "s/__BUILD_VERSION__/${GITHUB_SHA}/g" _site/index.html
 
