@@ -82,6 +82,17 @@ Interested`;
   if (process.env.DISCORD_CALENDAR_TEST_PACKETS === '1') process.stderr.write('UNSPECIFIED_PACKET '+JSON.stringify(packet)+'\n');
 });
 
+test('recurring Discord controls cannot become a title or venue', () => {
+  const header = 'Thu Dec 17th · 7:00 PM';
+  const chrome = 'Repeats every Thursday\nEvents in series';
+  assert.deepEqual(parseDiscordEventDialog(
+    `${header}\nRepeats every Thursday\nCommander Night\nBring a deck\nMagic and Monsters\nEvents in series`,
+    now, {store:true}),
+    [{kind:'dated',date:'2026-12-17',start:'19:00',title:'Commander Night',venue:'Magic and Monsters',format:'Commander'}]);
+  assert.deepEqual(parseDiscordEventDialog(`${header}\n${chrome}\nCommander at the shop\nInterested`,
+    now, {store:true}), []);
+});
+
 test('verified LCC card and both discovered messages reach the individual write path', () => {
   const [event] = parseDiscordEventDialog(card,now);
   assert.deepEqual(event, {kind:'dated',date:'2026-12-07',start:'18:00',title:"Elder Dragon Hot Dog @ Joe Jost's",venue:"Joe Jost's",format:'Commander'});

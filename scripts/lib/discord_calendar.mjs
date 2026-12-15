@@ -86,7 +86,10 @@ export function parseDiscordEventDialog(text, observedAt, {store=false}={}) {
       .find(d => d.getUTCMonth() === month && DAY[d.getUTCDay()].slice(0,3) === h[1].toLowerCase() && d.toISOString().slice(0,10) >= observed);
     if (!date || +date - Date.parse(observed) > 366 * 86400000) return [];
     const cardLines = lines.slice(i+1,positions[p+1]);
-    const body = cardLines.filter(line => !/^created by\b|^\d+$|^(interested|going|copy link|event details|share|more)$/i.test(line));
+    // The Events dialog flattens recurring-series controls into the card text.
+    // They are neither the title nor the venue, even when placed at the edges.
+    const chrome = /^(?:created by\b|\d+$|(?:interested|going|copy link|event details|share|more|events in series)\s*$|repeats every\b)/i;
+    const body = cardLines.filter(line => !chrome.test(line));
     const [title,...rest] = body;
     const venue = rest.at(-1);
     const eventText = [title,...rest.slice(0,-1)].join(' ');
