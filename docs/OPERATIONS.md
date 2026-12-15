@@ -19,6 +19,10 @@ visible date. Keep evidence private. Do not dispatch jobs to check status.
   listing. For reviewed posts see [verification](PODHOP_REDESIGN.md#3-finish-discord-delivery).
   Never infer a date from a model summary. Optional proxy or pod details
   must not block publication.
+  To check a dated receipt in the deployed app, run
+  `node scripts/verify_app_ui.mjs --scenario calendar-receipt --occurrence ID --at ISO_INSTANT --title TITLE --venue VENUE --time TIME`
+  with a Pacific instant before the start on the event day and the displayed
+  time (for example, "5 PM"). The scenario fixes the browser clock, not data.
 - Supabase is canonical. Use the [write workflow](SUPABASE_OPERATIONAL_WRITE_WORKFLOW.md).
   Apply only reviewed forward changes; the [ledger reconciliation](TANDEM_SAVED_EVENT_HANDOFF.md)
   identifies historical collisions. Do not bulk push or baseline those IDs.

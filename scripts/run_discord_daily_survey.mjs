@@ -691,12 +691,13 @@ returning w.id, w.channel_name, w.latest_run_result, w.last_seen_message_id, w.l
 }
 
 function deriveOverallOutcome(runLog) {
+  if (runLog.interpretationQueueFailure || runLog.calendarWrite?.failed || runLog.reviewedCalendar?.failed) return 'failed';
   if (runLog.planOnly !== true && runLog.selectedCount === 0) return 'failed';
   if (runLog.surfaceCheckWrite?.status === 'failed' || runLog.watchlistWrite?.status === 'failed') return 'failed';
   const blocked = (runLog.results || []).filter(result => result.outcome === 'blocked_repair').length;
   if (blocked && blocked === runLog.results.length) return 'failed';
   if (blocked || runLog.results?.some((result) => result.historyGap || result.discovery?.unverifiedRoutes)) return 'partial_success';
-  if (runLog.calendarWrite?.failed || runLog.calendarPanelFailures) return 'partial_success';
+  if (runLog.calendarPanelFailures || runLog.reviewedCalendar?.unmatched) return 'partial_success';
   if (runLog.surfaceCheckWrite?.status === 'partial_success' || runLog.watchlistWrite?.status === 'partial_success') {
     return 'partial_success';
   }
@@ -723,7 +724,8 @@ function publicRunSummary(runLog) {
     watchlistWriteAttempted: runLog.watchlistWrite?.attempted || 0,
     watchlistWriteSucceeded: runLog.watchlistWrite?.succeeded || 0,
     watchlistWriteFailed: failedWatchlistWrites,
-    failedWriteCount: failedSurfaceWrites + failedWatchlistWrites,
+    failedWriteCount: failedSurfaceWrites + failedWatchlistWrites + (runLog.calendarWrite?.failed || 0)
+      + (runLog.reviewedCalendar?.failed || 0) + Number(Boolean(runLog.interpretationQueueFailure)),
     calendar: {candidates:runLog.calendarPackets?.length || 0, panelFailures:runLog.calendarPanelFailures || 0,
       attempted:runLog.calendarWrite?.attempted || 0, saved:runLog.calendarWrite?.saved || 0,
       review:runLog.calendarWrite?.review || 0, failed:runLog.calendarWrite?.failed || 0,
@@ -949,7 +951,7 @@ async function main() {
     const panelResults = [];
     const checkedGuilds = new Set();
     for (const result of safeResults) {
-      if (result.entityType !== 'community' || !result.eventsPanelVisible) continue;
+      if (!['community','venue'].includes(result.entityType) || !result.eventsPanelVisible) continue;
       const row = selected.find(item => item.id === result.rowId);
       const guild = row?.channel_url.match(EXACT_CHANNEL_URL)?.[1];
       if (!guild || checkedGuilds.has(guild)) continue;

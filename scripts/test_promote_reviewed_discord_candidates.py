@@ -4,10 +4,29 @@ from datetime import date
 from unittest.mock import patch
 
 from promote_reviewed_discord_candidates import run
-from promote_discord_calendar import promote
+from promote_discord_calendar import promote, resolve_store_packet
 
 
 class VerifiedHandoffTest(unittest.TestCase):
+    def test_explicit_branch_requires_shared_source_and_exact_name(self):
+        packet = dict(entity_type='venue', community='north', source_id='shared',
+                      plan=dict(kind='dated', venue='Example Games - South'))
+        owners = [dict(entity_id='north')]
+        def query(sql):
+            if 'entity_sources' in sql:
+                return owners
+            return [dict(id='south', name='Example Games - South')]
+        self.assertEqual(resolve_store_packet(query,packet)['community'], 'north')
+        owners.append(dict(entity_id='south'))
+        self.assertEqual(resolve_store_packet(query,packet)['community'], 'south')
+        packet['plan']['venue']='Example Games'
+        self.assertEqual(resolve_store_packet(query,packet)['community'], 'north')
+
+    def test_missing_verified_route_is_not_a_quiet_success(self):
+        rows = [dict(url='https://discord.com/channels/123/456/789',
+                     entity_type='venue', entity_id='example')]
+        self.assertEqual(run(lambda _: rows, {}, date(2026,12,14))['unmatched'],1)
+
     def test_created_receipt_requires_exact_message_link_and_replay_is_distinct(self):
         packet = dict(community='fixture', url='https://discord.com/channels/123/456/789',
                       source_id='source', plan={'kind':'dated'})

@@ -30,5 +30,12 @@ success_sql = discord_status_override_sql(
     }
 )
 assert "all 3 entity updates were saved" in success_sql
+receipt_sql = discord_status_override_sql({
+    "outcome": "partial_success",
+    "calendar": {"occurrences": [{"occurrenceId":"one","created":False}, {"occurrenceId":"two","created":False}]},
+    "reviewedCalendar": {"unmatched":1,"occurrences":[{"occurrenceId":"one","created":True}]}
+})
+assert "1 new, 1 already listed" in receipt_sql
+assert "need a matching channel" in receipt_sql
 
 print("Daily-agent status reporting tests passed.")

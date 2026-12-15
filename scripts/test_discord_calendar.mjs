@@ -29,6 +29,12 @@ test('verified message posts carry their exact permalink, not a model summary',(
   assert.equal(packet.url,'https://discord.com/channels/123/456/701');
   assert.equal(packet.plan.date,'2026-12-30');
   assert.equal(packet.plan.venue,'Example Cafe');
+  const [store]=collectDiscordCalendar([{...observation,entityType:'venue',findingCandidates:[schedule]}],now);
+  assert.equal(store.entity_type,'venue');
+  assert.equal(store.url,packet.url);
+  assert.equal(deliverDiscordCalendar([store],()=>({outcome:'saved'})).failed,1);
+  assert.deepEqual(deliverDiscordCalendar([store],()=>({outcome:'saved',occurrenceId:'event-1',created:false})).occurrences,
+    [{occurrenceId:'event-1',created:false}]);
   assert.deepEqual(collectDiscordCalendar([{...observation,priorMessageId:'701'}],now),[]);
   for (const bad of [text+' Maybe.',text.replace('December 30','February 30'),text.replace('Join us for','Anyone up for')]) {
     assert.equal(parseDiscordDatedAnnouncement({text:bad,timestamp:now}),null);
@@ -96,6 +102,7 @@ test('verified LCC card and both discovered messages reach the individual write 
   const outcome=deliverDiscordCalendar(items,item => {
     attempted.push(item.plan.kind);
     if(item.plan.kind==='weekly') throw Error('private error');
+    if(item.plan.kind==='dated') return {outcome:'saved',occurrenceId:'lcc-fixture',created:true};
     return 'saved';
   });
   assert.deepEqual(attempted,['dated','weekly','locations']);

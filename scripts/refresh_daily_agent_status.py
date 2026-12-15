@@ -73,6 +73,10 @@ def discord_status_override_sql(summary: dict | None) -> str:
     discovery_skips = int((summary.get("discovery") or {}).get("unverifiedRoutes") or 0)
     missed = max(0, selected - verified)
     outcome = str(summary["outcome"])
+    calendar = summary.get("calendar") or {}
+    reviewed = summary.get("reviewedCalendar") or {}
+    unmatched = int(reviewed.get("unmatched") or 0)
+    panel_failures = int(calendar.get("panelFailures") or 0)
     if outcome == "success":
         text = f"Discord checked {selected} routes; all {attempted} entity updates were saved."
     elif outcome == "partial_success":
@@ -81,17 +85,26 @@ def discord_status_override_sql(summary: dict | None) -> str:
             parts.append(f"{gaps} route(s) may have messages outside the sampled window.")
         if discovery_skips:
             parts.append(f"{discovery_skips} new route(s) could not be verified.")
+        if unmatched:
+            parts.append(f"{unmatched} reviewed event(s) need a matching channel.")
+        if panel_failures:
+            parts.append(f"{panel_failures} event panel(s) could not be verified.")
         if failed:
             parts.append(f"{succeeded} of {attempted} entity updates were saved; {failed} write(s) failed.")
         text = " ".join(parts)
     else:
         text = f"Discord survey failed. {verified} of {selected} routes verified; {failed} write(s) failed."
+    if "calendar" in summary:
+        receipts = (calendar.get("occurrences") or []) + (reviewed.get("occurrences") or [])
+        added = {r["occurrenceId"] for r in receipts if r.get("created") is True}
+        existing = {r["occurrenceId"] for r in receipts if r.get("created") is False} - added
+        text += f" Calendar: {len(added)} new, {len(existing)} already listed."
     return f"""
 
 update public.daily_agent_status
 set
   latest_result = {sql_literal(outcome)},
-  attention_count = greatest(attention_count, {failed + gaps + missed + discovery_skips}),
+  attention_count = greatest(attention_count, {failed + gaps + missed + discovery_skips + unmatched + panel_failures}),
   summary = {sql_literal(text)},
   updated_at = now()
 where id = 'discord';
@@ -201,7 +214,7 @@ agent_rows as (
       when dr.quiet_count > 0 then 'quiet'
       else 'checked'
     end::text as latest_result,
-    'Bounded v1 Discord watchlist reads mapped channels with Signal/Event writes disabled.'::text as summary,
+    'Discord checks monitored channels for Magic events.'::text as summary,
     'communities'::text as route,
     'Open communities'::text as action_label
   from discord_rollup dr

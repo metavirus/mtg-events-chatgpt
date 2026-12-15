@@ -34,6 +34,25 @@ def venue_for(query, label):
     return rows[0]
 
 
+def resolve_store_packet(query, packet):
+    """A shared server's default branch need not be the advertised venue."""
+    if packet.get('entity_type') != 'venue' or packet['plan']['kind'] != 'dated':
+        return packet
+    label = packet['plan']['venue']
+    try:
+        store = venue_for(query, label)
+    except ReviewNeeded:
+        return packet  # Normal writer records the ambiguous label for review.
+    if store['id'] == packet['community'] or normalize(label) != normalize(store['name']):
+        return packet
+    owners = query(f"""select entity_id from public.entity_sources
+      where entity_type='venue' and source_id={lit(packet['source_id'])}
+        and entity_id in ({lit(packet['community'])},{lit(store['id'])});""")
+    if {row['entity_id'] for row in owners} != {store['id'],packet['community']}:
+        return packet
+    return dict(packet, community=store['id'], name=store['name'])
+
+
 def source_link(source, kind):
     rule = r'(?:channels/\d+(?:/\d+/\d+)?|events/\d+/\d+)' if kind == 'dated' else r'channels/\d+/\d+/\d+'
     if not re.fullmatch(r'https://discord\.com/' + rule, source):
@@ -168,6 +187,7 @@ def build_writes(query, packet, today):
 
 
 def promote(query, packet, today, receipt=None):
+    packet = resolve_store_packet(query, packet)
     plan = packet['plan']
     entity_type = packet.get('entity_type', 'community')
     preexisting = dated_matches(query,packet['community'],plan,entity_type) if plan['kind']=='dated' else []

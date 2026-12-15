@@ -71,7 +71,7 @@ export function parseDiscordPlayMessage(candidate) {
   return null;
 }
 
-export function parseDiscordEventDialog(text, observedAt) {
+export function parseDiscordEventDialog(text, observedAt, {store=false}={}) {
   const observed = localDay(observedAt);
   if (!observed) return [];
   const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
@@ -90,6 +90,7 @@ export function parseDiscordEventDialog(text, observedAt) {
     const [title,...rest] = body;
     const venue = rest.at(-1);
     const eventText = [title,...rest.slice(0,-1)].join(' ');
+    if (store && !/\b(?:Magic|MTG|EDH|Commander)\b/i.test(eventText)) return [];
     const format = /\b(?:EDH|Commander)\b/i.test(eventText) ? 'Commander' :
       /\bprerelease\b/i.test(eventText) ? 'Sealed' : /\bdraft\b/i.test(eventText) ? 'Draft' : null;
     // Organizer cards can explicitly be about Magic without naming a format.
@@ -106,13 +107,14 @@ export function parseDiscordEventDialog(text, observedAt) {
 export function collectDiscordCalendar(events, now = new Date().toISOString()) {
   const proposals = new Map();
   for (const result of events) {
-    if (result.entityType !== 'community' || !result.entityId || result.externalDiscordStateChanged !== false ||
+    if (!['community','venue'].includes(result.entityType) || !result.entityId || result.externalDiscordStateChanged !== false ||
         result.prohibitedSuccessfulResponses?.length) continue;
     const base = {community:result.entityId, name:result.serverName, source_id:result.profileSourceId, rowId:result.rowId};
+    if (result.entityType === 'venue') base.entity_type = 'venue';
     if (result.routeState === 'ui_native_events_detail_read_verified') {
       const guild = result.channelUrl?.match(/\/channels\/(\d+)\//)?.[1];
       if (!guild) continue;
-      for (const plan of parseDiscordEventDialog(result.calendarDialog, now)) {
+      for (const plan of parseDiscordEventDialog(result.calendarDialog, now, {store:result.entityType==='venue'})) {
         const id = [guild,plan.date,plan.start,plan.title].join(':');
         proposals.set(id,{...base,url:'https://discord.com/channels/'+guild,evidence_id:id,plan});
       }
@@ -127,9 +129,12 @@ export function collectDiscordCalendar(events, now = new Date().toISOString()) {
               (/^\d+$/.test(result.priorMessageId || '') && BigInt(candidate.messageId)<=BigInt(result.priorMessageId))) continue;
           const plan = parseDiscordDatedAnnouncement({text:candidate.modelExcerpt,timestamp:candidate.timestamp});
           if (!plan) continue;
+          if (result.entityType==='venue' && !/\b(?:Magic|MTG|EDH|Commander)\b/i.test(plan.title)) continue;
           const id = candidate.messageId;
           proposals.set(id,{...base,url:'https://discord.com'+href+'/'+id,evidence_id:id,plan});
         }
+        // Weekly play groups and rotating hosts are community-specific.
+        if (result.entityType !== 'community') continue;
         for (const candidate of findingCandidates || []) {
           if (!/^\d+$/.test(candidate.messageId || '') || !candidate.timestamp) continue;
           const plan = parseDiscordPlayMessage(candidate);
@@ -151,6 +156,10 @@ export function deliverDiscordCalendar(packets, publish) {
       const reply = publish(item);
       const outcome = typeof reply === 'string' ? reply : reply?.outcome;
       if (!['saved','review','expired'].includes(outcome)) throw new Error('Unconfirmed acceptance');
+      if (item.plan.kind === 'dated' && outcome === 'saved' &&
+          (!/^[a-zA-Z0-9_-]+$/.test(reply?.occurrenceId || '') || typeof reply.created !== 'boolean')) {
+        throw new Error('Missing dated calendar receipt');
+      }
       result[outcome]++;
       if (outcome === 'saved' && /^[a-zA-Z0-9_-]+$/.test(reply?.occurrenceId || '')) {
         result.occurrences.push({occurrenceId:reply.occurrenceId, created:reply.created === true});

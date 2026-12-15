@@ -11,8 +11,12 @@ verify a result. [Roadmap](docs/WORK_BACKLOG.md) owns priorities.
   12274102 and 12431503 bind to one February 1 date without an invented fee.
   Replay wrote nothing; no future observations remained on the older run.
   Integrity passed. Verify the next scheduled receipt separately.
-- Discord: 49216544942 found an existing LCC Christmas date. No new creation
-  receipt. Four earlier dated reviews lack structured candidate facts.
+- Discord: four legacy dated reviews resolved December 14. ProjectCCG Santa
+  Ana has 15 Sunday league dates, Dec 20 through Mar 28. Both the season
+  announcement and the separate regular-time post are linked to every date.
+  Verified Dec 20 in live Today at 390 and 1400 px with a fixed clock.
+  This was manual recovery, not scheduled proof. Check the next scheduled
+  summary for a newly created occurrence with an original permalink.
 - Omniscience: interpretation and saved-move polling operate under the
   normal account. No eligible move at inspection. Delivery to a phone unproven.
 

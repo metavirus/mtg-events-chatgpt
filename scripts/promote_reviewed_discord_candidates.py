@@ -28,12 +28,12 @@ def packet_for(row, routes):
 
 
 def run(query, routes, today):
-    result = dict(saved=0, existing=0, review=0, expired=0, failed=0, occurrences=[])
+    result = dict(saved=0, existing=0, review=0, expired=0, failed=0, unmatched=0, occurrences=[])
     rows = query("""
         select i.id,i.related_entity_id as entity_id,i.related_entity_type as entity_type,
                (i.details->'candidateFacts')::text as facts,s.url
         from public.coordination_items i
-        join lateral (
+        left join lateral (
           select min(url) as url from public.coordination_sources
           where coordination_item_id=i.id and source_modality='discord' having count(*)=1
         ) s on true
@@ -47,9 +47,12 @@ def run(query, routes, today):
         try:
             packet = packet_for(row, routes)
             if packet is None:
+                result['unmatched'] += 1
                 continue  # Preserve the item until its monitored route is verified again.
             receipt = {}
             outcome = promote(query, packet, today, receipt)
+            if outcome == 'saved' and (not receipt.get('occurrenceId') or type(receipt.get('created')) is not bool):
+                raise RuntimeError("Missing occurrence readback")
             status = 'completed' if outcome in ('saved','expired') else 'needs_clarification'
             record = dict(outcome=outcome, **receipt)
             updated = query(f"""update public.coordination_items

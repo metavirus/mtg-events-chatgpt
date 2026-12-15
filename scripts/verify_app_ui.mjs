@@ -161,6 +161,23 @@ async function main() {
         throw new Error('App shell reported a JavaScript error');
       }
       pass('local app shell and script loaded with outbound requests blocked');
+    } else if (scenario === 'calendar-receipt') {
+      const id = args.occurrence;
+      if (!id || !args.at || !args.title || !args.venue || !args.time) {
+        throw new Error('Supply --occurrence --at (before start, ISO with offset) --title --venue --time');
+      }
+      await page.clock.setFixedTime(new Date(args.at));
+      await page.goto(target, {waitUntil:'domcontentloaded'});
+      await page.waitForFunction(key => typeof DATA !== 'undefined' && DATA.events.some(e=>e.id===key), id);
+      await page.evaluate(() => navigate('today'));
+      const card = page.locator('.today-quick-event').filter({has:page.locator('[data-event-id='+JSON.stringify(id)+']')}).first();
+      for (const width of [1400,390]) {
+        await page.setViewportSize({width,height:844});
+        await card.waitFor({state:'visible',timeout:5000});
+        const label = await card.innerText();
+        for (const key of ['title','venue','time']) assertText(label, args[key], key);
+        pass('Live Today card at '+width+'px',id);
+      }
     } else if (scenario === 'discord-source-calendar') {
       await page.clock.setFixedTime(new Date('2026-12-07T17:00:00-08:00'));
       await page.goto(target,{waitUntil:'domcontentloaded'});

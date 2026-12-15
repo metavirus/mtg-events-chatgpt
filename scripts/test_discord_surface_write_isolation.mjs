@@ -92,4 +92,8 @@ for (const url of [ackReset + '?extra=1', 'https://discord.com/api/v9/channels/1
 assert.equal(deriveOverallOutcome({results:[{outcome:'blocked_repair'}]}), 'failed');
 assert.equal(deriveOverallOutcome({results:[{outcome:'blocked_repair'},{outcome:'quiet_coverage'}]}), 'partial_success');
 assert.equal(deriveOverallOutcome({results:[{outcome:'quiet_coverage'}]}), 'success');
+for (const failure of [{reviewedCalendar:{failed:1}}, {calendarWrite:{failed:1}}, {interpretationQueueFailure:true}]) {
+  assert.equal(deriveOverallOutcome({results:[{outcome:'quiet_coverage'}],...failure}), 'failed');
+}
+assert.equal(deriveOverallOutcome({results:[],reviewedCalendar:{unmatched:1}}),'partial_success');
 console.log('Discord blocked-ack classification and failed/partial scan outcomes passed.');
