@@ -2,8 +2,8 @@
 
 ## Now: what can I play, where and when?
 
-1. Keep Wizards current through source conflicts. Preserve each source ID,
-   avoid duplicate dates and verify the next normal reconciliation.
+1. Verify the next scheduled Wizards run after the December 14 recovery.
+   Check for a reconciled fingerprint, not just a new download.
 2. Close the Discord gap. Trace each dated lead to an original post and a
    calendar date, duplicate or specific conflict. Verify new scheduled creation.
 3. Distinguish unresolved calendar coverage from ingestion failures. Reconcile

@@ -8,6 +8,7 @@ import json
 from datetime import datetime, timezone
 
 from refresh_wpn_cache import query_rows
+import calendar_readiness
 
 
 CACHE_ID = "los-alamitos-25mi"
@@ -79,13 +80,17 @@ def main() -> int:
     promotion = None
     if args.promote:
         presentation_mode = "bootstrap" if args.bootstrap else "delta"
-        promoted = query_rows(
-            "select * from public.promote_event_ingest_run("
-            f"{sql_literal(run_id)}::uuid, {sql_literal(presentation_mode)}, false)"
-        )
+        try:
+            promoted = query_rows(
+                "select * from public.promote_event_ingest_run("
+                f"{sql_literal(run_id)}::uuid, {sql_literal(presentation_mode)}, false)"
+            )
+        except SystemExit as error:
+            raise SystemExit(f"WPN promotion failed after staging {run_id}: {error}") from error
         if len(promoted) != 1:
             raise SystemExit(f"Unexpected promoter response: {promoted!r}")
         promotion = promoted[0]
+        calendar_readiness.verify(calendar_readiness.snapshot(args.cache_id), run_id)
 
     result = {
         "checkedAt": datetime.now(timezone.utc).isoformat(),

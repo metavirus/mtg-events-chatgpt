@@ -5,9 +5,12 @@ verify a result. [Roadmap](docs/WORK_BACKLOG.md) owns priorities.
 
 - Production baseline 5f825f7: Today is home. Supabase owns the catalog and
   signed-in preferences. The public catalog and private assessments are split.
-- Wizards: runs 49071128015 and 49212983760 staged but did not reconcile.
-  Junkyard Cards listings 12274102 and 12431503 share a February 1 slot but
-  disagree on price. Check the newest fingerprint before recovery.
+- Wizards: recovered the latest batch after 49071128015 and 49212983760
+  failed. Migration 20261215002603 restored slot deduplication. Fingerprint
+  16e3ee10b7a7 reconciled and published (38 new series). Junkyard Cards
+  12274102 and 12431503 bind to one February 1 date without an invented fee.
+  Replay wrote nothing; no future observations remained on the older run.
+  Integrity passed. Verify the next scheduled receipt separately.
 - Discord: 49216544942 found an existing LCC Christmas date. No new creation
   receipt. Four earlier dated reviews lack structured candidate facts.
 - Omniscience: interpretation and saved-move polling operate under the

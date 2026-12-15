@@ -70,8 +70,8 @@ lead. A successful job or a rehearsal of the relay does not establish capture.
 
 ## Windows runner diagnostic
 
-Use the full diagnostic when checking the whole Windows runner. It can refresh
-a stale WPN cache and write to the database. For database setup or diagnosis
+Use the full diagnostic when checking the whole Windows runner. It checks the current
+WPN publication without refreshing the cache or writing to the database. For database setup or diagnosis
 alone, pass `-DatabaseOnly`. For browser work, use the relevant browser scenario.
 Documentation and public-source reading need neither command.
 
@@ -211,12 +211,10 @@ visible DOM state, and report an observable result.
   `work/wpn-cache/latest/metadata.json` → `retrievedAt`.
 - Reuse: use the existing snapshot when it is under 24 hours old and its radius
   covers the stores in scope.
-- Automatic refresh: the readiness gate runs `scripts/refresh_wpn_cache.py`
-  whenever the routine handoff is missing or stale. The command fetches into
-  ignored `work/`, atomically upserts the Supabase cache, verifies
-  counts/fingerprint, and stops. It never flushes and rebuilds canonical event
-  tables, and it should not dirty tracked JSON. A failure fails the readiness
-  gate rather than silently using stale data.
+- Run `python scripts/calendar_readiness.py` to see the current snapshot age
+  and whether the matching live run reconciled and published. A snapshot
+  over 24 hours old warrants checking the scheduled job. A pending run is
+  not delivery. The diagnostic never fetches or promotes listings.
 - Enriched cache: migration `20260801170000_enrich_wpn_ingest_cache.sql` is
   deployed. The refresh writes fingerprints, observation state, field
   inventory, delta summaries, and exceptional findings through the same

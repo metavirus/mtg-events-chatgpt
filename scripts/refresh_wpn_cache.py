@@ -91,7 +91,7 @@ def run_cli(sql: str) -> str:
             and "LegacyDbQueryExecError" not in combined
         )
         if result.returncode != 0 and not telemetry_shutdown_only:
-            raise SystemExit(f"Supabase WPN cache write failed:\n{combined}")
+            raise SystemExit(f"Supabase query failed:\n{combined}")
         return combined
     finally:
         sql_path.unlink(missing_ok=True)

@@ -5,9 +5,10 @@
 Use the normal account. Compare the scheduled run, database receipt and
 visible date. Keep evidence private. Do not dispatch jobs to check status.
 
-- Wizards: compare the latest cache content hash with the live ingest
+- Wizards: run `python scripts/calendar_readiness.py` to compare the latest cache content hash with the live ingest
   fingerprint and reconciliation status. Staged means the observations
-  landed, not that games were added. Inspect the promotion error before
+  landed, not that games were added. Reconciled runs may be quiet or
+  published. Inspect the promotion error before
   retrying. Use the current snapshot, never replay an obsolete schedule
   over newer evidence. Verify source bindings and run
   `python scripts/audit_event_integrity.py --fail-on-critical`.
@@ -23,6 +24,19 @@ visible date. Keep evidence private. Do not dispatch jobs to check status.
   identifies historical collisions. Do not bulk push or baseline those IDs.
 
 ## Shared operations
+
+PodHop owns routine work and recovery. Use the existing job, app account
+and saved receipts first. Do not add a service, credential, schedule or
+approval to address a failure the existing path can handle. For a genuine
+shared blocker send one sourced request through the enrolled channel.
+Preserve uncertain outcomes until checked. Keep ordinary successful polls quiet.
+
+For guidance changes, apply the current revision before recording adoption.
+Follow the [sharing rules](https://github.com/metavirus/tandem/blob/main/docs/app-communications.md#discover-and-offer-useful-signals)
+for stable IDs, corrections and downstream readback. No new feeds are enabled.
+For existing AI work reuse the app grant; no new paid fallback. For UI work
+use independent design review of desktop and phone renders before coding
+and before release. Check the first useful action, then remove redundant copy.
 
 At pickup or resume, check the private [events inbox](https://github.com/metavirus/tandem/blob/main/docs/app-communications.md#inbox-first).
 Use the enrolled events header, not a different app identity. Apply relevant

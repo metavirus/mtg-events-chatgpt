@@ -7,7 +7,6 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $repoRoot ".venv\Scripts\python.exe"
-$metadata = Join-Path $repoRoot "output\wizards\metadata.json"
 $schemaSql = Join-Path $PSScriptRoot "inspect_supabase_schema.sql"
 $uiVerifier = Join-Path $PSScriptRoot "verify_app_ui.mjs"
 $projectRef = "pyvftzsodzwfqncjbmbc"
@@ -16,7 +15,6 @@ $localSecretDir = Join-Path $repoRoot ".codex-secrets"
 $localDbUrlPath = Join-Path $localSecretDir "supabase-db-url.txt"
 $realUserProfile = $env:USERPROFILE
 $failed = [System.Collections.Generic.List[string]]::new()
-$wpnNeedsRefresh = $false
 $env:SUPABASE_TELEMETRY_DISABLED = "1"
 $env:DO_NOT_TRACK = "1"
 $env:USERPROFILE = $supabaseCliHome
@@ -156,24 +154,6 @@ if (-not $DatabaseOnly) {
         }
     }
 
-    if (-not (Test-Path $metadata)) {
-        Fail "WPN snapshot metadata missing: output\wizards\metadata.json"
-    } else {
-        try {
-            $wpn = Get-Content -Raw $metadata | ConvertFrom-Json
-            $retrieved = [DateTimeOffset]::Parse($wpn.retrievedAt)
-            $age = [DateTimeOffset]::UtcNow - $retrieved
-            if ([double]$wpn.radiusMiles -ne 25.0) {
-                Fail "Routine WPN snapshot is not the canonical 25-mile snapshot"
-            } else {
-                $freshness = if ($age.TotalHours -lt 24) { "fresh" } else { "stale" }
-                Pass ("WPN snapshot present ({0:N1} hours old, {1}, 25-mile radius)" -f $age.TotalHours, $freshness)
-                $wpnNeedsRefresh = $age.TotalHours -ge 24
-            }
-        } catch {
-            Fail "WPN metadata could not be parsed"
-        }
-    }
 }
 
 $versionResult = Invoke-SupabaseCli -Arguments @("--version")
@@ -281,14 +261,10 @@ if ($failed.Count -gt 0) {
     exit 1
 }
 
-if (-not $SkipLiveSmoke -and $wpnNeedsRefresh) {
-    Write-Host ""
-    Write-Host "WPN snapshot is stale; refreshing and caching it in Supabase now."
-    & $python (Join-Path $PSScriptRoot "refresh_wpn_cache.py") --max-age-hours 24
+if (-not $DatabaseOnly -and -not $SkipLiveSmoke) {
+    & $python (Join-Path $PSScriptRoot "calendar_readiness.py")
     if ($LASTEXITCODE -ne 0) {
-        Write-Host ""
-        Write-Host "ENVIRONMENT NOT READY"
-        Write-Host "- Automatic stale WPN refresh/cache failed"
+        Write-Host "CALENDAR NOT READY: check the scheduled WPN run before retrying."
         exit 1
     }
 }

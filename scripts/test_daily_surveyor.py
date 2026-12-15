@@ -7,9 +7,23 @@ import unittest
 from unittest.mock import patch
 
 import daily_surveyor
+import calendar_readiness
 
 
 class DailySurveyorStatusTest(unittest.TestCase):
+    def test_readback_requires_matching_committed_run_including_quiet_days(self):
+        row = dict(run_id="current", fingerprint="abcdef", run_status="reconciled", missing_dates=0)
+        for status in ("published", "quiet"):
+            calendar_readiness.verify(dict(row, presentation_status=status), "current")
+        for stage, status in (("staged", "pending"), ("reconciled", "failed"),
+                              ("staged", "quiet"), (None, None)):
+            with self.assertRaises(SystemExit):
+                calendar_readiness.verify(dict(row, run_status=stage, presentation_status=status))
+        with self.assertRaises(SystemExit):
+            calendar_readiness.verify(dict(row, presentation_status="published"), "previous")
+        with self.assertRaisesRegex(SystemExit, "bound listings without dates"):
+            calendar_readiness.verify(dict(row, presentation_status="quiet", missing_dates=1))
+
     def test_integrity_is_not_completeness(self):
         coverage = {"pending_no_slot": 3, "today_no_slot": 1}
         report = daily_surveyor.summarize_audit("WPN coverage: " + json.dumps(coverage) + "\nResult: PASS")

@@ -1,4 +1,4 @@
-# Southern California Magic Intelligence — Project Context
+# PodHop product rules
 
 This file is the durable working summary of the product direction now
 synthesized inside this repository. Earlier imported artifacts are affirmatively
@@ -8,15 +8,10 @@ historical archive, not ordinary reference material for current work.
 
 ## Product outcome
 
-Build a durable intelligence system for discovering, verifying, comparing, and
-revisiting Magic: The Gathering opportunities near Los Alamitos, California.
-Commander is the user's primary format, not the boundary of the product. The primary
-goal is not maximum event volume. It is helping the user become a repeat
-participant in a compatible local community and eventually form a stable
-four-person home pod.
-
-The system therefore optimizes for social integration, continuity, evidence
-quality, schedule reliability, and practical solo-arrival guidance.
+Keep a current, rich list of Magic games near Los Alamitos. The first
+question is what the owner can play, where and when. Commander is the
+primary preference, not a catalog boundary. Social context helps choose
+between games; missing pod logistics do not reduce a venue's grade.
 
 ## Personal project brief
 
@@ -454,29 +449,13 @@ must not be treated as perfectly interchangeable without supporting detail.
 When the source is unclear, show the likely interpretation with its confidence
 and the specific question that remains unresolved.
 
-For example, Collectors Lounge - Cypress currently advertises distinct casual
-and optimized Commander offerings. The casual event appears more aligned with
-the user's preferred bracket-3-style experience. Under Wizards' current
-terminology, `Optimized` is the exact name of Bracket 4; cEDH is the distinct
-Bracket 5. The source wording and rules must still be preserved because a store
-may use these terms informally or apply additional house expectations.
-
 ## Commander bracket normalization
 
-Use Wizards' current Commander Brackets framework as the canonical vocabulary:
-
-- **Bracket 1 — Exhibition:** theme or idea over power, flexible legality by pod
-  agreement, and games expected to allow roughly nine turns.
-- **Bracket 2 — Core:** unoptimized, straightforward, low-pressure, social play
-  with incremental and disruptable wins; roughly eight turns expected.
-- **Bracket 3 — Upgraded:** strong synergy and card quality with meaningful
-  interaction and powerful plays; roughly six turns expected.
-- **Bracket 4 — Optimized:** lethal, consistent, fast decks with efficient wins,
-  fast mana, tutors, and strong disruption, but not built for the cEDH metagame;
-  roughly four turns expected.
-- **Bracket 5 — cEDH:** decks built for the competitive Commander metagame,
-  prioritizing efficient, consistent wins and advanced play; games may end on
-  any turn.
+Use [Tandem's dated Commander reference](https://github.com/metavirus/tandem/blob/main/docs/reference/commander-policy.md)
+rather than maintaining a second rules list. Preserve a posted 2-3 range
+as a range, leave an unqualified Commander listing unspecified, and keep
+local exceptions such as a no-proxies house rule tied to their source
+and event date. Do not turn local exceptions into official definitions.
 
 The framework is a pregame-conversation aid, not an absolute rule for who may
 play together. Store labels, event descriptions, pod practice, and actual deck
@@ -502,13 +481,7 @@ For personal-fit purposes, a sparse unqualified Commander/EDH store event may be
 treated as *likely accommodating of Bracket 2/3 decks* unless the listing or
 other current evidence signals Optimized, Bracket 4, cEDH, tournament-style
 competition, fast-combo expectations, or similarly high-powered play. This is a
-practical attendance hypothesis, not a factual bracket assignment. The app
-should show the distinction clearly:
-
-- `Bracket: Unknown`
-- `Likely fit: Bracket 2/3 decks probably accommodated`
-- `Fit confidence: Low` (or higher only with supporting evidence)
-- `Verify: Ask the store or players about the expected bracket/power range`
+planning inference. Show an uncertainty only when it affects the decision.
 
 ## Routine schedules and special-event signals
 
