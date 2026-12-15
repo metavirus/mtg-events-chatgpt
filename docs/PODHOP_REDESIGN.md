@@ -1,9 +1,7 @@
 # PodHop: choose a game in 15 seconds
 
-December 12, 2026 · Implementation handoff. Kavi approved the full redesign.
-Continue in order without asking for a new go-ahead per slice. Keep the
-existing schedule and deploy verified slices directly to main. Do not treat
-this plan as evidence of implementation.
+December 12 design and acceptance cases. Follow the [current roadmap](WORK_BACKLOG.md)
+for scope. These cases are not evidence of implementation.
 
 ## December 12 checkpoint
 
@@ -19,7 +17,7 @@ this plan as evidence of implementation.
   Real owner browser sign-in was not exercised in that scenario. These changes
   do not remove material already available in the public Git repository or its
   history, or clear any previously downloaded copies. Review those separately.
-- Next: latest December 12 WPN run `8fcbd697-d4f3-4d61-8916-8689c04b080b`
+- The December 12 WPN run `8fcbd697-d4f3-4d61-8916-8689c04b080b`
   contained all four checked source IDs below. A rollback-only dry run of
   the known-title repair matched JJ's `12361439` to
   `jjs-collectibles-ingest-8b0ec1ef1c28e954`. Applied that one observation

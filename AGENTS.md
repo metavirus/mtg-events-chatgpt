@@ -1,5 +1,9 @@
 # Agent Instructions
 
+Use docs/OPERATIONS.md for normal pickup, Tandem inbox and recovery.
+Keep the current calendar reliable before expanding the product. Historical
+work lists are not standing requests.
+
 Start with the requested operation. Read files or inspect a public source
 directly. For UI work, run the relevant browser scenario. For live data,
 verify the intended database and the access needed for that operation. Run

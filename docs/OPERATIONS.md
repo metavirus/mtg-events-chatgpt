@@ -1,0 +1,44 @@
+# PodHop operations
+
+## Check what landed
+
+Use the normal account. Compare the scheduled run, database receipt and
+visible date. Keep evidence private. Do not dispatch jobs to check status.
+
+- Wizards: compare the latest cache content hash with the live ingest
+  fingerprint and reconciliation status. Staged means the observations
+  landed, not that games were added. Inspect the promotion error before
+  retrying. Use the current snapshot, never replay an obsolete schedule
+  over newer evidence. Verify source bindings and run
+  `python scripts/audit_event_integrity.py --fail-on-critical`.
+  Missing slot counts are coverage leads, not confirmed missing games.
+- Discord: inspect the scheduled summary's route gaps, queue failures,
+  calendar and reviewedCalendar receipts. Only created=true with an exact
+  occurrence, event_sources permalink and matching app date proves a new
+  listing. For reviewed posts see [verification](PODHOP_REDESIGN.md#3-finish-discord-delivery).
+  Never infer a date from a model summary. Optional proxy or pod details
+  must not block publication.
+- Supabase is canonical. Use the [write workflow](SUPABASE_OPERATIONAL_WRITE_WORKFLOW.md).
+  Apply only reviewed forward changes; the [ledger reconciliation](TANDEM_SAVED_EVENT_HANDOFF.md)
+  identifies historical collisions. Do not bulk push or baseline those IDs.
+
+## Shared operations
+
+At pickup or resume, check the private [events inbox](https://github.com/metavirus/tandem/blob/main/docs/app-communications.md#inbox-first).
+Use the enrolled events header, not a different app identity. Apply relevant
+guidance locally, record the result, then acknowledge the original sender
+and ID. Do not execute old trials as fresh instructions. A health reply
+is not a saved disposition. Retry unchanged messages with the same ID.
+
+On Omniscience check user journals for podhop-discord-interpretation.service
+and podhop-owner-actions.service. Successful oneshots can be inactive.
+Preserve PODHOP_SIWC_SDK_PATH=/opt/tandem/chatgpt/dist/index.js on redeploy.
+Use the [operator guide](https://github.com/metavirus/tandem/blob/main/docs/deploy-to-omniscience.md)
+and [server principles](https://github.com/metavirus/tandem/blob/main/docs/server-design-principles.md).
+Tandem's existing alert service requests the scoped saved-move poll.
+No new timer. Separate a zero-result poll, transport receipt and actual
+delivery. See [publisher boundaries](TANDEM_SAVED_EVENT_HANDOFF.md).
+
+PodHop owns the organizer's wording, date, source and local exceptions.
+Use [dated Commander guidance](https://github.com/metavirus/tandem/blob/main/docs/reference/commander-policy.md)
+for definitions. Preserve ranges and unknowns. Do not infer deck suitability.

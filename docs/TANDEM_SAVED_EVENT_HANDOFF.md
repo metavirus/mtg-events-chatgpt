@@ -1,4 +1,9 @@
-# PodHop → Tandem: urgent saved-event changes
+# PodHop → Tandem: saved-event changes
+
+December 14: Tandem's owner-alert service invokes the scoped WPN move
+worker (Wants and After verified). The latest checked poll had no eligible
+move. The manual FYI procedure below is separate; its historical transport
+tests do not establish phone delivery.
 
 PodHop owns event facts and personal saves. Tandem receives an FYI only for a
 recent, verified change to a saved dated occurrence: cancellation, a day change
@@ -6,7 +11,7 @@ or a start shift of at least 30 minutes, or a signup deadline moved earlier
 within three days. These are initial handoff thresholds, not event-ingest rules.
 Routine discoveries and unconfirmed changes stay in PodHop.
 
-## Publish after verifying the source
+## Manual FYI after verifying the source
 
 Use an enrolled SSH profile for PodHop (`events`). Configure
 `PODHOP_TANDEM_SSH_TARGET` and, if the profile needs it,
@@ -25,7 +30,7 @@ the occurrence. Confirm the original and revised time or signup deadline
 against the source before making the packet. A raw Discord/social signal is
 not a reviewed packet. Use the existing coordination intake for leads and
 review, then publish from the reviewed packet only after the relevant
-canonical change is confirmed. This release has no automatic packet producer.
+canonical change is confirmed. This FYI path has no automatic packet producer.
 
 For a changed bound event, the review entry point is
 `promote_event_ingest_run(...)` → `reconcile_existing_event_lifecycle(...)` →
