@@ -48,6 +48,21 @@ guidance locally, record the result, then acknowledge the original sender
 and ID. Do not execute old trials as fresh instructions. A health reply
 is not a saved disposition. Retry unchanged messages with the same ID.
 
+### Scheduled survey failures
+
+Check `~/.local/state/podhop-owner-actions-ledger/survey-inbox.json` on
+Omniscience. The existing PodHop unit runs `scripts/survey_inbox.py` on
+exit, polling public scheduled-run metadata about every five minutes.
+Deploy the script alongside the drain when updating the unit. The hourly
+Codex pickup checks this inbox, missing runs and watcher freshness.
+
+`checked` is the last successful lookup (Unix seconds). `open` lists
+unresolved incidents. Each first failure writes a local message before
+sending Tandem a quiet FYI. Missing `sent` means retry pending; preserve
+the ledger and message ID. A subsequent passing run closes the incident,
+not proof of a new calendar date. Check the Discord summary for gaps
+before replaying anything. Partial scheduled coverage fails after upload.
+
 On Omniscience check user journals for podhop-discord-interpretation.service
 and podhop-owner-actions.service. Successful oneshots can be inactive.
 Preserve PODHOP_SIWC_SDK_PATH=/opt/tandem/chatgpt/dist/index.js on redeploy.

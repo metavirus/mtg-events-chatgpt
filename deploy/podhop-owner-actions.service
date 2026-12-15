@@ -13,3 +13,4 @@ UMask=0077
 NoNewPrivileges=true
 ExecStart=/usr/bin/python3 scripts/drain_tandem_wpn_actions.py --scoped --send --state %S/podhop-owner-actions-ledger/delivery.json
 ExecStartPost=-/usr/bin/systemctl --user start --no-block podhop-discord-interpretation.service
+ExecStopPost=-/usr/bin/python3 scripts/survey_inbox.py %S/podhop-owner-actions-ledger/survey-inbox.json

@@ -1,0 +1,106 @@
+"""PodHop operator inbox and quiet Tandem FYIs. Run from the existing poll."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+import urllib.request
+
+
+REPO = "metavirus/mtg-events-chatgpt"
+WORKFLOWS = {".github/workflows/daily-discord-survey.yml": "Discord",
+             ".github/workflows/daily-surveyor.yml": "Wizards"}
+# Last inspected runs at rollout. The Wizards batch was already recovered.
+BASE = {"Discord": [49216544942, 1], "Wizards": [49212983760, 1]}
+
+
+def record(state, name, key, problem):
+    active = state.setdefault("open", {})
+    if bool(problem) == (name in active):
+        return
+    if problem:
+        incident = f"podhop-survey-{name.lower()}-{key}"
+        active[name] = incident
+    else:
+        incident = active.pop(name)
+    mid = incident if problem else incident + "-clear"
+    text = f"PodHop {name}: {problem or 'subsequent check passed'}. Case {incident}."
+    if name in BASE:
+        text += f" https://github.com/{REPO}/actions/runs/{key.split('-')[0]}"
+    state.setdefault("inbox", {})[mid] = {"message_id": mid, "body": text}
+
+
+def reconcile(state, runs):
+    last = state.setdefault("last", BASE.copy())
+    for run in sorted(runs, key=lambda x: x["id"]):
+        name = WORKFLOWS.get(run["path"])
+        if not name or run["event"] != "schedule" or run["status"] != "completed":
+            continue
+        stamp = [int(run["id"]), int(run["run_attempt"])]
+        if stamp <= last[name]:
+            continue
+        result = run["conclusion"]
+        if not result or not result.replace("_", "").isascii() or not result.replace("_", "").isalpha():
+            raise ValueError("missing or invalid conclusion")
+        last[name] = stamp
+        record(state, name, "%s-%s" % tuple(stamp), "" if result == "success" else result)
+
+
+def save(path, state):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def drain(path, state, send):
+    save(path, state)  # Local receipt before any uncertain network outcome.
+    for row in state.get("inbox", {}).values():
+        if "sent" in row:
+            continue
+        send({"message_id": row["message_id"], "body": row["body"]})
+        row["sent"] = int(time.time())
+        save(path, state)
+
+
+def fetch(state):
+    url = f"https://api.github.com/repos/{REPO}/actions/runs?event=schedule&per_page=10"
+    runs = []
+    last = state.get("last", BASE)
+    while url:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            batch = json.load(response)["workflow_runs"]
+            if not batch:
+                raise ValueError("no schedule history")
+            runs.extend(batch)
+            if min(row["id"] for row in batch) <= min(v[0] for v in last.values()):
+                break
+            url = next((p.split(">")[0].strip().lstrip("<")
+                        for p in response.headers.get("Link", "").split(",")
+                        if 'rel="next"' in p), None)
+            if url and not url.startswith("https://api.github.com/"):
+                raise ValueError("unexpected pagination")
+    return runs
+
+
+def main(path):
+    from drain_tandem_wpn_actions import send_local
+    state = json.loads(path.read_text()) if path.exists() else {}
+    now = int(time.time())
+    # Shared unauthenticated GitHub budget: 60 requests/hour. Retry outbox
+    # independently of metadata polling, including after a lost confirmation.
+    if now >= state.get("next_poll", 0):
+        state["next_poll"] = now + 300
+        try:
+            reconcile(state, fetch(state))
+        except Exception as exc:
+            record(state, "monitor", str(now), f"schedule lookup failed ({type(exc).__name__})")
+        else:
+            state["checked"] = now
+            record(state, "monitor", str(now), "")
+    elif all("sent" in row for row in state.get("inbox", {}).values()):
+        return
+    drain(path, state, send_local)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

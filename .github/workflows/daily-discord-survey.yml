@@ -180,3 +180,13 @@ jobs:
         run: |
           echo "::error::Discord survey failed. See the survey diagnostics."
           exit 1
+
+      - name: Check scheduled coverage after saving the receipt
+        if: github.event_name == 'schedule' && success()
+        run: |
+          node -e '
+            const s = require("./work/discord-daily-survey/latest-run-summary.json");
+            if (s.outcome !== "success" || !s.selectedCount || s.completedRouteCount !== s.selectedCount || s.failedWriteCount) {
+              console.error("::error::Incomplete Discord coverage. Inspect discord-daily-survey-summary before retrying.");
+              process.exitCode = 1;
+            }'
