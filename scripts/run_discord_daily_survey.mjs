@@ -727,6 +727,7 @@ function publicRunSummary(runLog) {
     failedWriteCount: failedSurfaceWrites + failedWatchlistWrites + (runLog.calendarWrite?.failed || 0)
       + (runLog.reviewedCalendar?.failed || 0) + Number(Boolean(runLog.interpretationQueueFailure)),
     calendar: {candidates:runLog.calendarPackets?.length || 0, panelFailures:runLog.calendarPanelFailures || 0,
+      panelDiagnostics:runLog.calendarPanelDiagnostics || [],
       attempted:runLog.calendarWrite?.attempted || 0, saved:runLog.calendarWrite?.saved || 0,
       review:runLog.calendarWrite?.review || 0, failed:runLog.calendarWrite?.failed || 0,
       occurrences:runLog.calendarWrite?.occurrences || [],
@@ -956,11 +957,23 @@ async function main() {
       const guild = row?.channel_url.match(EXACT_CHANNEL_URL)?.[1];
       if (!guild || checkedGuilds.has(guild)) continue;
       checkedGuilds.add(guild);
-      panelResults.push(runHarnessAttempt(row,{...args,eventsMode:true,discovery:null}));
+      let panel = runHarnessAttempt(row,{...args,eventsMode:true,discovery:null});
+      if (!panel.calendarDialog && panel.externalDiscordStateChanged === false &&
+          !panel.prohibitedSuccessfulResponses?.length) {
+        panel = runHarnessAttempt(row,{...args,eventsMode:true,discovery:null});
+      }
+      panelResults.push(panel);
     }
     runLog.calendarPanelFailures = panelResults.filter(item => !item.calendarDialog ||
       (/\b(EDH|Commander|Magic|prerelease|draft)\b/i.test(item.calendarDialog) &&
         !parseDiscordEventDialog(item.calendarDialog,new Date().toISOString()).length)).length;
+    runLog.calendarPanelDiagnostics = panelResults.map(item => ({
+      rowId: item.rowId, routeState: item.routeState, failureStage: item.failureStage || null,
+      reason: !item.calendarDialog ? 'panel_not_read' :
+        (/\b(EDH|Commander|Magic|prerelease|draft)\b/i.test(item.calendarDialog) &&
+          !parseDiscordEventDialog(item.calendarDialog,new Date().toISOString()).length)
+          ? 'event_details_unparsed' : null
+    })).filter(item => item.reason);
     runLog.calendarPackets = collectDiscordCalendar([...safeResults,...panelResults]);
 
     if (args.writeWatchlist && !args.dryRun && !args.planOnly) {
