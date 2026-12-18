@@ -54,7 +54,9 @@ jobs:
     name: WPN cache and promoter
     # Keep the OS compatible with pinned Playwright 1.54.2; upgrade together.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The social lanes run after catalog promotion; allow them to finish
+    # without killing an already-reconciled catalog run at 20 minutes.
+    timeout-minutes: 60
 
     env:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -139,7 +141,7 @@ jobs:
           if [ "${{ inputs.social_include_suppressed }}" = "true" ]; then
             args+=(--social-include-suppressed)
           fi
-          python scripts/daily_surveyor.py "${args[@]}"
+          python -u scripts/daily_surveyor.py "${args[@]}"
 
       - name: Refresh app daily-agent status
         if: ${{ !cancelled() && (steps.surveyor_run.outcome == 'success' || steps.surveyor_run.outcome == 'failure') }}

@@ -57,6 +57,7 @@ def reexec_with_blessed_runtime() -> None:
 
 def run_step(label: str, command: list[str]) -> tuple[int, str, float]:
     started = time.perf_counter()
+    print(f"[{label}] starting", flush=True)
     env = os.environ.copy()
     env["SUPABASE_TELEMETRY_DISABLED"] = "1"
     env["DO_NOT_TRACK"] = "1"

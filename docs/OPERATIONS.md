@@ -53,8 +53,10 @@ is not a saved disposition. Retry unchanged messages with the same ID.
 Check `~/.local/state/podhop-owner-actions-ledger/survey-inbox.json` on
 Omniscience. The existing PodHop unit runs `scripts/survey_inbox.py` on
 exit, polling public scheduled-run metadata about every five minutes.
-Deploy the script alongside the drain when updating the unit. The hourly
-Codex pickup checks this inbox, missing runs and watcher freshness.
+Deploy the script alongside the drain when updating the unit. It reports
+run outcomes; it does not diagnose failures or repair missed work. Tandem's
+shared inbox receiver scans messages but leaves ordinary FYIs app-owned.
+An unattended PodHop repair worker is still needed.
 
 `checked` is the last successful lookup (Unix seconds). `open` lists
 unresolved incidents. Each first failure writes a local message before
