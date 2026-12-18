@@ -93,6 +93,22 @@ def drain(path, state, send):
         save(path, state)
 
 
+def reconcile_verified_legacy(state, receipt_path):
+    """Close only the owner-verified pre-mapping incident, without replay."""
+    incident = "podhop-survey-wizards-50359154315-1"
+    if state.get("open", {}).get("Wizards") != incident or not receipt_path.exists():
+        return
+    receipts = json.loads(receipt_path.read_text(encoding="utf-8"))
+    if not receipts.get(incident):
+        return
+    record(state, "Wizards", "50359154315-1", "")
+    state["inbox"][incident + "-clear"]["body"] = (
+        "PodHop Wizards: publication verified; no replay needed. Case " + incident +
+        ". https://github.com/" + REPO + "/actions/runs/50359154315"
+    )
+    state.setdefault("reconciled", {})["Wizards"] = [50359154315, 1]
+
+
 def fetch(state):
     url = f"https://api.github.com/repos/{REPO}/actions/runs?event=schedule&per_page=10"
     runs = []
@@ -116,6 +132,7 @@ def fetch(state):
 def main(path):
     from drain_tandem_wpn_actions import send_local
     state = json.loads(path.read_text()) if path.exists() else {}
+    reconcile_verified_legacy(state, path.with_name("survey-publication-receipts.json"))
     now = int(time.time())
     # Shared unauthenticated GitHub budget: 60 requests/hour. Retry outbox
     # independently of metadata polling, including after a lost confirmation.

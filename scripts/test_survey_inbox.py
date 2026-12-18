@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from survey_inbox import BASE, WORKFLOWS, drain, reconcile
+from survey_inbox import BASE, WORKFLOWS, drain, reconcile, reconcile_verified_legacy
 
 
 def run(name="Discord", result="failure", attempt=1, offset=1):
@@ -65,6 +65,20 @@ class SurveyInbox(unittest.TestCase):
         reconcile(state, [run("Wizards", "cancelled")], lambda *_: True)
         self.assertNotIn("Wizards", state["open"])
         self.assertEqual(len(state["inbox"]), 2)
+
+    def test_legacy_closure_requires_exact_incident_and_evidence(self):
+        incident = "podhop-survey-wizards-50359154315-1"
+        with tempfile.TemporaryDirectory() as d:
+            receipt = Path(d) / "receipts.json"
+            state = {"open": {"Wizards": incident}}
+            reconcile_verified_legacy(state, receipt)
+            self.assertEqual(state["open"]["Wizards"], incident)
+            receipt.write_text(json.dumps({incident: "verified"}))
+            reconcile_verified_legacy(state, receipt)
+            self.assertNotIn("Wizards", state["open"])
+            self.assertIn("publication verified", state["inbox"][incident + "-clear"]["body"])
+            reconcile_verified_legacy(state, receipt)
+            self.assertEqual(len(state["inbox"]), 1)
 
 
 if __name__ == "__main__":
