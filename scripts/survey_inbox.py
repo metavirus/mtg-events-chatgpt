@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import time
 import urllib.request
 
@@ -30,7 +31,23 @@ def record(state, name, key, problem):
     state.setdefault("inbox", {})[mid] = {"message_id": mid, "body": text}
 
 
-def reconcile(state, runs):
+def publication_confirmed(run_id, attempt):
+    """Read only the publication outcome for this GitHub attempt."""
+    database = os.environ.get("SUPABASE_DB_URL")
+    if not database:
+        return False
+    try:
+        result = subprocess.run(
+            ["psql", "-XAt", database, "-v", "ON_ERROR_STOP=1", "-c",
+             f"select public.podhop_wizards_publication({int(run_id)}, {int(attempt)})"],
+            capture_output=True, text=True, timeout=12, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.stdout.strip() == "t"
+
+
+def reconcile(state, runs, has_publication=publication_confirmed):
     last = state.setdefault("last", BASE.copy())
     for run in sorted(runs, key=lambda x: x["id"]):
         name = WORKFLOWS.get(run["path"])
@@ -43,6 +60,12 @@ def reconcile(state, runs):
         if not result or not result.replace("_", "").isascii() or not result.replace("_", "").isalpha():
             raise ValueError("missing or invalid conclusion")
         last[name] = stamp
+        if name == "Wizards" and result != "success" and has_publication(*stamp):
+            state.setdefault("reconciled", {})[name] = stamp
+            state.setdefault("open", {}).pop(name, None)
+            continue
+        if name == "Wizards" and result != "success":
+            result += " (publication could not be confirmed for this run)"
         record(state, name, "%s-%s" % tuple(stamp), "" if result == "success" else result)
 
 

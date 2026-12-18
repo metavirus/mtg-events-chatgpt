@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 from datetime import datetime, timezone
 
@@ -79,6 +80,21 @@ def main() -> int:
     )
     promotion = None
     if args.promote:
+        github_run = os.environ.get("GITHUB_RUN_ID")
+        if github_run:
+            run_number = int(github_run)
+            attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+            query_rows(
+                "insert into public.podhop_wizards_run (github_run_id, attempt, ingest_run_id) "
+                f"values ({run_number}, {attempt}, {sql_literal(run_id)}::uuid) "
+                "on conflict do nothing returning github_run_id"
+            )
+            mapped = query_rows(
+                "select ingest_run_id from public.podhop_wizards_run "
+                f"where github_run_id = {run_number} and attempt = {attempt}"
+            )
+            if len(mapped) != 1 or mapped[0]["ingest_run_id"] != run_id:
+                raise SystemExit("GitHub run attempt already maps to a different ingest run")
         presentation_mode = "bootstrap" if args.bootstrap else "delta"
         try:
             promoted = query_rows(
