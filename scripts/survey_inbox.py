@@ -54,15 +54,23 @@ def reconcile(state, runs, has_publication=publication_confirmed):
         if not name or run["event"] != "schedule" or run["status"] != "completed":
             continue
         stamp = [int(run["id"]), int(run["run_attempt"])]
-        if stamp <= last[name]:
-            continue
         result = run["conclusion"]
+        if stamp <= last[name]:
+            # A failed run can acquire its publication receipt after the
+            # first poll. Recheck the active incident without replaying it.
+            pending = state.get("open", {}).get(name)
+            identity = f"podhop-survey-wizards-{stamp[0]}-{stamp[1]}"
+            if name == "Wizards" and result != "success" and pending == identity and has_publication(*stamp):
+                state.setdefault("reconciled", {})[name] = stamp
+                record(state, name, "%s-%s" % tuple(stamp), "")
+            continue
         if not result or not result.replace("_", "").isascii() or not result.replace("_", "").isalpha():
             raise ValueError("missing or invalid conclusion")
         last[name] = stamp
         if name == "Wizards" and result != "success" and has_publication(*stamp):
             state.setdefault("reconciled", {})[name] = stamp
-            state.setdefault("open", {}).pop(name, None)
+            # Close through the normal durable outbox so Tandem sees recovery.
+            record(state, name, "%s-%s" % tuple(stamp), "")
             continue
         if name == "Wizards" and result != "success":
             result += " (publication could not be confirmed for this run)"

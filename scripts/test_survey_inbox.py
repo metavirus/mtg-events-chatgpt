@@ -48,6 +48,24 @@ class SurveyInbox(unittest.TestCase):
             self.assertEqual(len(sent), 2)
             self.assertEqual(sent[0], sent[1])
 
+    def test_confirmed_publication_closes_existing_incident_once(self):
+        state = {}
+        reconcile(state, [run("Wizards", "failure")], lambda *_: False)
+        old = state["open"]["Wizards"]
+        reconcile(state, [run("Wizards", "cancelled", offset=2)], lambda *_: True)
+        self.assertNotIn("Wizards", state["open"])
+        self.assertIn(old + "-clear", state["inbox"])
+        reconcile(state, [run("Wizards", "cancelled", offset=2)], lambda *_: True)
+        self.assertEqual(len(state["inbox"]), 2)
+
+    def test_unconfirmed_publication_stays_open(self):
+        state = {}
+        reconcile(state, [run("Wizards", "cancelled")], lambda *_: False)
+        self.assertIn("Wizards", state["open"])
+        reconcile(state, [run("Wizards", "cancelled")], lambda *_: True)
+        self.assertNotIn("Wizards", state["open"])
+        self.assertEqual(len(state["inbox"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
