@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import subprocess
 import time
+import urllib.error
 import urllib.request
 
 
@@ -109,23 +110,36 @@ def reconcile_verified_legacy(state, receipt_path):
     state.setdefault("reconciled", {})["Wizards"] = [50359154315, 1]
 
 
+def fetch_page(url, open_url=urllib.request.urlopen, sleep=time.sleep):
+    # Only retry a read. Rate-limit responses and permanent errors are not replayed.
+    for delay in (1, 3, None):
+        try:
+            with open_url(url, timeout=10) as response:
+                return json.load(response)["workflow_runs"], response.headers.get("Link", "")
+        except urllib.error.HTTPError as exc:
+            if delay is None or exc.code not in (500, 502, 503, 504):
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if delay is None:
+                raise
+        sleep(delay)
+
+
 def fetch(state):
     url = f"https://api.github.com/repos/{REPO}/actions/runs?event=schedule&per_page=10"
     runs = []
     last = state.get("last", BASE)
     while url:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            batch = json.load(response)["workflow_runs"]
-            if not batch:
-                raise ValueError("no schedule history")
-            runs.extend(batch)
-            if min(row["id"] for row in batch) <= min(v[0] for v in last.values()):
-                break
-            url = next((p.split(">")[0].strip().lstrip("<")
-                        for p in response.headers.get("Link", "").split(",")
-                        if 'rel="next"' in p), None)
-            if url and not url.startswith("https://api.github.com/"):
-                raise ValueError("unexpected pagination")
+        batch, links = fetch_page(url)
+        if not batch:
+            raise ValueError("no schedule history")
+        runs.extend(batch)
+        if min(row["id"] for row in batch) <= min(v[0] for v in last.values()):
+            break
+        url = next((p.split(">")[0].strip().lstrip("<")
+                    for p in links.split(",") if 'rel="next"' in p), None)
+        if url and not url.startswith("https://api.github.com/"):
+            raise ValueError("unexpected pagination")
     return runs
 
 

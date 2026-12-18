@@ -381,11 +381,13 @@ function runHarnessAttempt(row, args) {
 }
 
 function isRetryableRouteFailure(result) {
+  const transientShell = result.failureStage === 'discord_home_loaded' &&
+    result.failureReason === 'authenticated Discord account shell was not proven';
   return result.outcome === 'blocked_repair' &&
     result.status === 'failed_closed' &&
-    ['guild_selected', 'guild_channel_sidebar_checked'].includes(result.failureStage) &&
+    (transientShell || (['guild_selected', 'guild_channel_sidebar_checked'].includes(result.failureStage) &&
     ['mapped channel anchor is not uniquely visible after guild selection',
-      'mapped channel click intercepted by Discord overlay'].includes(result.failureReason) &&
+      'mapped channel click intercepted by Discord overlay'].includes(result.failureReason))) &&
     result.externalDiscordStateChanged === false &&
     result.prohibitedSuccessfulResponses.length === 0;
 }
@@ -1059,5 +1061,6 @@ export {
   buildSurfaceCheckStatement,
   deriveOverallOutcome,
   discordHistoryGap,
+  isRetryableRouteFailure,
   writeSurfaceChecks
 };

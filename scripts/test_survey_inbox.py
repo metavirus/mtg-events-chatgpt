@@ -2,8 +2,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from io import StringIO
+from urllib.error import URLError
 
-from survey_inbox import BASE, WORKFLOWS, drain, reconcile, reconcile_verified_legacy
+from survey_inbox import BASE, WORKFLOWS, drain, fetch_page, reconcile, reconcile_verified_legacy
 
 
 def run(name="Discord", result="failure", attempt=1, offset=1):
@@ -13,6 +15,19 @@ def run(name="Discord", result="failure", attempt=1, offset=1):
 
 
 class SurveyInbox(unittest.TestCase):
+    def test_transient_lookup_recovers_without_opening_incident(self):
+        response = StringIO('{"workflow_runs": []}')
+        response.headers = {}
+        attempts = iter([URLError("offline"), response])
+        def lookup(*args, **kwargs):
+            item = next(attempts)
+            if isinstance(item, Exception):
+                raise item
+            return item
+        delays = []
+        self.assertEqual(fetch_page("fixture", lookup, delays.append), ([], ""))
+        self.assertEqual(delays, [1])
+
     def test_quiet_baseline(self):
         state = {}
         reconcile(state, [run("Wizards", offset=0), run(result="success"),
