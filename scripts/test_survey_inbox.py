@@ -15,6 +15,14 @@ def run(name="Discord", result="failure", attempt=1, offset=1):
 
 
 class SurveyInbox(unittest.TestCase):
+    def test_publication_does_not_mask_workflow_failure(self):
+        state = {}
+        failed = run("Wizards", "failure")
+        reconcile(state, [failed], lambda *_: True)
+        reconcile(state, [failed], lambda *_: True)
+        self.assertIn("Wizards", state["open"])
+        self.assertNotIn("reconciled", state)
+
     def test_transient_lookup_recovers_without_opening_incident(self):
         response = StringIO('{"workflow_runs": []}')
         response.headers = {}

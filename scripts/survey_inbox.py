@@ -14,6 +14,7 @@ WORKFLOWS = {".github/workflows/daily-discord-survey.yml": "Discord",
              ".github/workflows/daily-surveyor.yml": "Wizards"}
 # Last inspected runs at rollout. The Wizards batch was already recovered.
 BASE = {"Discord": [49216544942, 1], "Wizards": [49212983760, 1]}
+INTERRUPTED = {"cancelled", "timed_out"}
 
 
 def record(state, name, key, problem):
@@ -61,19 +62,19 @@ def reconcile(state, runs, has_publication=publication_confirmed):
             # first poll. Recheck the active incident without replaying it.
             pending = state.get("open", {}).get(name)
             identity = f"podhop-survey-wizards-{stamp[0]}-{stamp[1]}"
-            if name == "Wizards" and result != "success" and pending == identity and has_publication(*stamp):
+            if name == "Wizards" and result in INTERRUPTED and pending == identity and has_publication(*stamp):
                 state.setdefault("reconciled", {})[name] = stamp
                 record(state, name, "%s-%s" % tuple(stamp), "")
             continue
         if not result or not result.replace("_", "").isascii() or not result.replace("_", "").isalpha():
             raise ValueError("missing or invalid conclusion")
         last[name] = stamp
-        if name == "Wizards" and result != "success" and has_publication(*stamp):
+        if name == "Wizards" and result in INTERRUPTED and has_publication(*stamp):
             state.setdefault("reconciled", {})[name] = stamp
             # Close through the normal durable outbox so Tandem sees recovery.
             record(state, name, "%s-%s" % tuple(stamp), "")
             continue
-        if name == "Wizards" and result != "success":
+        if name == "Wizards" and result in INTERRUPTED:
             result += " (publication could not be confirmed for this run)"
         record(state, name, "%s-%s" % tuple(stamp), "" if result == "success" else result)
 
