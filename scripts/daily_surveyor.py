@@ -61,14 +61,23 @@ def run_step(label: str, command: list[str]) -> tuple[int, str, float]:
     env = os.environ.copy()
     env["SUPABASE_TELEMETRY_DISABLED"] = "1"
     env["DO_NOT_TRACK"] = "1"
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        env=env,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+            # Social probes are separate from catalog publication. Leave
+            # time for the other platform and the integrity audit.
+            timeout=900 if label.startswith("social-") else None,
+        )
+    except subprocess.TimeoutExpired:
+        elapsed = time.perf_counter() - started
+        message = f"[{label}] timed out after {elapsed:.1f}s; outcome unconfirmed; not replayed"
+        print(message, flush=True)
+        return 124, message, elapsed
     elapsed = time.perf_counter() - started
     output = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
     print(f"\n[{label}] {elapsed:.1f}s")

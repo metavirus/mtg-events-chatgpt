@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,14 @@ import calendar_readiness
 
 
 class DailySurveyorStatusTest(unittest.TestCase):
+    def test_social_timeout_returns_failure_without_replaying(self):
+        with patch.object(daily_surveyor.subprocess, "run",
+                          side_effect=subprocess.TimeoutExpired(["probe"], 900)) as command:
+            code, output, _ = daily_surveyor.run_step("social-instagram-survey", ["probe"])
+        self.assertEqual(code, 124)
+        self.assertIn("outcome unconfirmed", output)
+        command.assert_called_once()
+
     def test_readback_requires_matching_committed_run_including_quiet_days(self):
         row = dict(run_id="current", fingerprint="abcdef", run_status="reconciled", missing_dates=0)
         for status in ("published", "quiet"):
